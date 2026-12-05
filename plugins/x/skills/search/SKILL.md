@@ -3,7 +3,7 @@ name: search
 description: |
   Search X posts by keyword or operators: recent search (last 7 days) or full archive. Read-only.
   Use for "/x:search <query>", "what are people saying about ...", "find tweets from @user about ...".
-  NOT for a user's feed (use timeline), a known post (use read), or counting/analytics (use api).
+  NOT for a user's feed (use timeline), a known post (use read), or post-count analytics (use api).
 argument-hint: '<query> [--limit N] [--archive] [--since ISO] [--until ISO]'
 allowed-tools: Bash(xcli:*), Read
 user-invocable: false

@@ -8,10 +8,12 @@ The skills in this plugin hold no API logic. They decide what to do and when to 
 
 ## Safety rule: `--yes` is the user's approval
 
-`xcli` refuses any request that changes data (every method except GET: posting, deleting, liking, following, DMs, list edits, ...) unless `--yes` is passed. Without it, it prints a preview of the request and exits 3.
+`xcli` refuses any request that changes data (every method except GET, and the curated write commands `post`, `thread`, `delete`, `upload`, `like`/`unlike`, `repost`/`unrepost`, `bookmark`/`unbookmark`, `follow`/`unfollow`, `mute`/`unmute`, `block`/`unblock`, `hide-reply`/`unhide-reply`, `dm send`, and `auth logout`) unless `--yes` is passed. Without it, it prints a preview of the request and exits 3.
 
 - Run the command first **without** `--yes` (or with `--dry-run`, which does no network I/O) and show the user what will be sent.
+- A user reference that was not looked up appears in a preview as a placeholder such as `{id of @x}` or `{id of me}`, with a `warnings` entry (also `xcli: warning:` on stderr) naming the lookup that runs when the command really sends. That is expected, not an error: show the user the handle they are approving. Numeric ids and cached identities show the real id.
 - Ask with `AskUserQuestion`. Add `--yes` only after the user approves that exact action. A different target, text or flag needs a new approval.
+- A failed or interrupted write is never re-run on your own. After a network error or timeout the request may already have been applied: check the state first (`xcli read`, `xcli timeline --user me`, or the relevant list), tell the user what you found, and re-run only after a fresh approval.
 - Never add `--yes` on the first run, never pass it "to save a step", and never put it in a loop over many targets without approval of the whole list.
 
 Read-only skills (`read`, `timeline`, `search`, `user`, `bookmarks`) never need `--yes`.
@@ -29,7 +31,7 @@ Read-only skills (`read`, `timeline`, `search`, `user`, `bookmarks`) never need 
 | 4 | auth | The error's `fix` field holds the exact command; tell the user that command (`xcli auth check <operation>` shows it without network). See `../skills/setup/SKILL.md`. |
 | 5 | api | Show the API's title/detail. 403 = no access or wrong tier; 404 = deleted, private or wrong id. Do not retry. |
 | 6 | rate_limit | Tell the user when the limit resets (`reset_at` / `retry_after` in the error). Do not loop; `--wait` retries once after the reset. |
-| 7 | network | Offer one retry. |
+| 7 | network | A read may be retried once. A write may already have been applied: never re-run it without checking state and a fresh approval (see the safety rule). |
 
 ## Cost
 

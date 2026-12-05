@@ -15,7 +15,7 @@ Shared rules, including the `--yes` approval rule and passing text through files
 
 - List: `xcli dm list --limit N`, or `xcli dm list --with @user --limit N` for one conversation. Read-only; each message is billed, so keep N small.
 - Send: write the message to a temp file (Write tool), then:
-  1. `xcli dm send @user --from-file PATH` (no `--yes`) prints the preview and exits 3.
+  1. `xcli dm send @user --from-file PATH` (no `--yes`) prints the preview and exits 3 (the `{id of @user}` placeholder in the preview is expected; see the shared reference).
   2. Show the recipient and the full text, then `AskUserQuestion` ("Send" / "Edit" / "Cancel").
   3. On approval, re-run the identical command with `--yes`.
 

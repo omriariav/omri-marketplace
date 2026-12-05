@@ -16,6 +16,6 @@ Shared rules, exit codes and cost: `../../references/xcli.md`. Reading works wit
 - Latest N, newest bookmark first: `xcli bookmarks --limit N` (the default is 20; pass a smaller N unless the user wants more).
 - Only what is new since the last run: `xcli bookmarks --new`. The first run returns the latest `--limit` and records a baseline; later runs return just the additions.
 - Look without consuming: `xcli bookmarks --new --peek` does not move the baseline. Use it when the user only wants to know whether anything is new, or says "don't mark as seen".
-- A folder: `xcli bookmarks --folder ID`.
+- A folder: `xcli bookmarks --folder ID` (returns post ids only, no text or author; use `read` for any you need).
 
 After `--new` (without `--peek`) the items count as seen, so show all of them to the user in the same turn. Do not re-run `--new` to "check again". Summarize or group the items if asked; do not fetch the linked posts one by one (each read is billed).

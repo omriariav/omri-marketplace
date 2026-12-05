@@ -5,7 +5,7 @@ description: |
   Use for "/x:setup", "set up X", "xcli not found", "xcli auth error", "log in to X for bookmarks/DMs", or when another /x skill points here (exit code 4).
   NOT for using X (post, read, search, ...); other skills do that.
 argument-hint: '[status | keys | login | bearer]'
-allowed-tools: Bash(xcli:*), Bash(command:*), Bash(go:*), Bash(make:*), Read, AskUserQuestion
+allowed-tools: Bash(xcli:*), Bash(command:*), Bash(go install:*), Bash(go version:*), Bash(make install:*), Read, AskUserQuestion
 user-invocable: false
 ---
 
@@ -15,8 +15,8 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 
 ## 1. Binary
 
-`command -v xcli`. If missing:
-- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is private for now; this needs access to it).
+`command -v xcli`. If missing, propose the install command and run it only after the user agrees (`AskUserQuestion`):
+- `go install github.com/omriariav/xcli/cmd/xcli@latest` (`@latest` installs the newest published version; the repo is private for now, so this needs access to it).
 - Fallback: in a local checkout of the xcli repo, `make install`.
 - Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm.
 
@@ -36,11 +36,14 @@ Most operations work with OAuth 1.0a alone. OAuth 2.0 is needed only for the few
 
 ## 4. Existing users and the macOS keychain
 
-Credentials stored by the old plugin (keychain service `x-api`) are read by `xcli` as they are. The first read of each credential triggers a macOS approval dialog. If an `xcli` command fails with an auth error mentioning keychain approval, tell the user to run this in their own terminal and choose "Always Allow" on each dialog:
+Credentials stored by the old plugin (keychain service `x-api`) are read by `xcli` as they are. The first read of each credential triggers a macOS approval dialog. If an `xcli` command fails with an auth error mentioning keychain approval, explain the choice and let the user decide; do not recommend "Always Allow" by default. The prompt is for macOS's `/usr/bin/security` tool, which `xcli` asks for the keys. "Always Allow" lets that tool return them with no prompt from then on, and any process running as the user can call it, so it can read the X keys too (they can post and send DMs as the user); it is what lets an agent run `xcli` unattended. Options:
 
-```
-XCLI_KEYCHAIN_TIMEOUT=0 xcli auth status
-```
+- **Allow each time** (safest): the user clicks "Allow" on each dialog; unattended runs then fail with the keychain-approval error.
+- **Always Allow**: the user runs this in their own terminal and chooses "Always Allow" on each dialog:
+  ```
+  XCLI_KEYCHAIN_TIMEOUT=0 xcli auth status
+  ```
+- **No Keychain**: set `XCLI_CRED_BACKEND=env` and supply `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`, so `xcli` never touches the Keychain.
 
 Then retry the original command.
 

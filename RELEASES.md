@@ -14,7 +14,7 @@
 **Migrating from 2.x**
 1. Install `xcli`: `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is private for now; run `make install` in a local checkout instead). Check with `xcli version`.
 2. Credentials carry over: `xcli` reads the OAuth 1.0a keys the old plugin stored in the macOS Keychain (service `x-api`), or the `X_*` env vars. Check with `xcli auth status`.
-3. One-time Keychain approval: macOS asks once per credential. If an `xcli` command fails with a Keychain approval error, run `XCLI_KEYCHAIN_TIMEOUT=0 xcli auth status` in your own terminal and choose "Always Allow".
+3. One-time Keychain approval: macOS asks once per credential. If an `xcli` command fails with a Keychain approval error, run `XCLI_KEYCHAIN_TIMEOUT=0 xcli auth status` in your own terminal and choose "Always Allow". That approval is for macOS's `security` tool, and "Always Allow" lets any process running as you read the X keys without a prompt; clicking "Allow" each time is safer (unattended runs then fail), and `XCLI_CRED_BACKEND=env` with the `X_*` variables avoids the Keychain entirely.
 4. Most operations, DMs and reading bookmarks work with the OAuth 1.0a keys. Only a few need OAuth 2.0 (creating and deleting bookmarks, some account, calls and spaces operations). `xcli auth check <operation>` tells whether one can run and the exact command to fix it, e.g. `xcli auth login --for bookmarks --client-id ID` (granted in small pieces: `--for`, `--add`, `--readonly`; presets in `xcli auth scopes`). The login opens a browser and you run it yourself; `/x:setup` explains it.
 5. `LEARNINGS.local.json` (your learned voice) is unchanged.
 

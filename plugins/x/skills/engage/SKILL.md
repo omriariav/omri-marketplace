@@ -29,4 +29,4 @@ Workflow:
 3. Tell the user in one line what will happen and to whom, then `AskUserQuestion` ("Do it" / "Cancel"). Block and mute are visible in effect, and block also removes follows in both directions: say so.
 4. On approval, re-run the identical command with `--yes`. Report the result in one line.
 
-Several targets: list them all in one `AskUserQuestion` and run one command per target after approval. `bookmark` / `unbookmark` need the OAuth 2.0 login; without it they exit 4 and the error's `fix` is `xcli auth login --for bookmarks` (run `xcli auth check createUsersBookmark` to see it). Tell the user that command; see `../setup/SKILL.md`.
+Several targets: list them all in one `AskUserQuestion` and run one command per target after approval. `bookmark` / `unbookmark` need the OAuth 2.0 login; without it they exit 4 and the error prints a `fix` command (also shown by `xcli auth check createUsersBookmark`; typically `xcli auth login --for bookmarks ...`). Relay that command to the user, do not compose one; see `../setup/SKILL.md`.

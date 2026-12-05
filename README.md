@@ -188,6 +188,8 @@ markdown+LaTeX  →[pandoc]→  .docx (OMML)  →[gws upload + convert]→  Goog
 
 ### `/x` - X (Twitter) from the command line, via xcli
 
+> **Not an official X product.** This plugin and the `xcli` tool it uses are unofficial and independent: not affiliated with, endorsed by or supported by X Corp. "X" and "Twitter" are trademarks of X Corp. The plugin calls X's public API with your own developer credentials; you are responsible for following X's developer terms and for the API charges on your account.
+
 Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a Go command-line client that covers the whole X API v2 (all 276 operations) plus curated everyday commands. The plugin holds no API logic: skills decide what to do and when to ask you, `xcli` does it.
 
 | Command | What it does |
@@ -210,7 +212,7 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 /x:search "from:jack has:media" --limit 10
 ```
 
-**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills run the command without it first, show you what will be sent, ask, and add `--yes` only after you approve that exact action.
+**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills run the command without it first, show you what will be sent, ask, and add `--yes` only after you approve that exact action. The skills may run `xcli` without a permission prompt, so that approval step (the preview and the question) is the gate for writes; `xcli` itself also refuses any write without `--yes`.
 
 **Setup (one-time):**
 ```bash

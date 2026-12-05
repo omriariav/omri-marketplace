@@ -1,0 +1,29 @@
+---
+name: api
+description: |
+  Reach any X API v2 operation (276 of them) that the other /x skills do not cover: lists, spaces, communities, trends, usage, media, compliance, webhooks, streams, community notes, articles, news, activity, account activity, connections and more.
+  Use for "/x:api", "what can the X API do", "create a list", "get trends for ...", "check my API usage", or any X task no other /x skill names.
+  NOT for plain post/read/search/DM/engage tasks (use those skills).
+argument-hint: '<what you want to do on X>'
+allowed-tools: Bash(xcli:*), Read, Write, AskUserQuestion
+user-invocable: false
+---
+
+# API - every other operation
+
+Shared rules, including the `--yes` approval rule and exit codes: `../../references/xcli.md`. If `xcli` is missing or exits 4, follow `../setup/SKILL.md`.
+
+## Workflow
+
+1. **Find** the operation.
+   - `xcli ops --search <word>` (matches id, path, summary and description), e.g. `--search list`, `--search trend`.
+   - `xcli ops --group <group>` lists one group. Groups: `account`, `account-activity`, `activity`, `articles`, `bots`, `broadcasts`, `calls`, `chat`, `communities`, `community-notes`, `compliance`, `connections`, `direct-messages`, `general`, `lists`, `media`, `news`, `posts`, `spaces`, `stream`, `trends`, `usage`, `users`, `webhooks`.
+   - `--read-only` or `--mutating` narrows to GET vs everything else; `--scheme oauth1|oauth2|bearer|none` narrows to one scheme (`xcli auth check` is authoritative for what the user can run now).
+2. **Read** it: `xcli describe <operation>` shows parameters, body schema, auth schemes, OAuth 2.0 scopes, pagination and an example. Then run `xcli auth check <operation>` (no network): it says whether the operation can run with the stored credentials and, if not, the one command that fixes it. Tell the user that command; do not compose one yourself.
+3. **Preview**: run it with `--dry-run` (no network I/O). Operations run as `xcli <group> <command> [flags]` or `xcli call <operationId> [flags]`; path and query parameters are flags (`--max-results 10`) or `-p name=value`; `xcli call <operation> --help` lists them; bodies use `--body '{...}'`, `--body @file` or `--set dotted.path=value`; `me` and `@handle` are accepted for user ids. The raw form is `xcli api <METHOD> <path>` for anything not in the spec.
+4. **Run**.
+   - **GET (read-only)**: run it. Mind the cost: reads are billed per resource, so use `--limit N` (stops after N items, following pages as needed); `--all` with `--max-pages` follows every page - do not use it unless asked. For binary responses use `xcli api GET <path> --output FILE` (the flag exists only on `xcli api`). Streaming operations take `--max-events N` and `--duration SECONDS`; always set one.
+   - **Anything else (POST, PUT, DELETE, ...)**: this changes data. Show the user the `--dry-run` preview (method, URL, body), say in one line what it will do, and `AskUserQuestion`. Add `--yes` only after approval of that exact request. Put JSON bodies in a file (`--body @file`), not inline.
+5. Present the JSON result briefly; extract what the user asked for rather than dumping it.
+
+Operations that delete data, spend money, or affect other people (deleting lists, webhooks, compliance jobs, blocking, DMs, posting) deserve a plain statement of the effect in the approval question.

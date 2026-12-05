@@ -1,5 +1,23 @@
 # Releases
 
+## x v3.0.0 (2026-12-05)
+
+**Breaking:** the Python scripts are gone and the plugin now needs the `xcli` binary.
+
+- **Rebuilt on `xcli`.** Every skill is a thin layer over [`xcli`](https://github.com/omriariav/xcli), a Go client for the whole X API v2 (all 276 operations from X's OpenAPI spec, plus curated everyday commands). `scripts/read.py`, `scripts/post.py`, `setup.sh` and `verify-setup.sh` are removed; the `requests-oauthlib` dependency is no longer needed.
+- **Ten skills instead of two.** Existing: `/x:read` (now with `--thread`) and `/x:tweet` (same approval workflow and voice learning; media, quotes, pre-split threads and delete). New: `/x:bookmarks` (latest N, or only what is new since the last run), `/x:timeline`, `/x:search` (recent and archive), `/x:user`, `/x:engage` (like, repost, bookmark, follow, mute, block, hide reply), `/x:dm`, `/x:api` (any other operation: lists, spaces, communities, trends, usage, media, compliance, webhooks, streams, community notes, ...) and `/x:setup`.
+- **Real character counting.** `/x:tweet` counts with `xcli count`, which follows X's weighting (URLs 23, emoji and CJK 2). The "aim for 270" workaround and `char-counting.md` are gone, and so are the notes on the thread auto-splitter and shell-quote corruption: text always travels through a file, and threads are posted as pre-split parts with `xcli thread`.
+- **`--yes` is your approval.** `xcli` sends nothing that changes data unless `--yes` is given. The skills run each write without it first, show you the request, ask, and add `--yes` only after you approve that exact action. This covers every non-GET operation in `/x:api`.
+- **Least-privilege auth.** OAuth 2.0 logins ask for the minimum and grow on request; `xcli auth check` shows what an operation needs without a network call, and auth errors carry the fix command. `xcli auth logout` needs `--yes`.
+- Shared rules (exit codes, cost, the `--yes` rule) live once in `references/xcli.md`.
+
+**Migrating from 2.x**
+1. Install `xcli`: `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is private for now; run `make install` in a local checkout instead). Check with `xcli version`.
+2. Credentials carry over: `xcli` reads the OAuth 1.0a keys the old plugin stored in the macOS Keychain (service `x-api`), or the `X_*` env vars. Check with `xcli auth status`.
+3. One-time Keychain approval: macOS asks once per credential. If an `xcli` command fails with a Keychain approval error, run `XCLI_KEYCHAIN_TIMEOUT=0 xcli auth status` in your own terminal and choose "Always Allow". That approval is for macOS's `security` tool, and "Always Allow" lets any process running as you read the X keys without a prompt; clicking "Allow" each time is safer (unattended runs then fail), and `XCLI_CRED_BACKEND=env` with the `X_*` variables avoids the Keychain entirely.
+4. Most operations, DMs and reading bookmarks work with the OAuth 1.0a keys. Only a few need OAuth 2.0 (creating and deleting bookmarks, some account, calls and spaces operations). `xcli auth check <operation>` tells whether one can run and the exact command to fix it, e.g. `xcli auth login --for bookmarks --client-id ID` (granted in small pieces: `--for`, `--add`, `--readonly`; presets in `xcli auth scopes`). The login opens a browser and you run it yourself; `/x:setup` explains it.
+5. `LEARNINGS.local.json` (your learned voice) is unchanged.
+
 ## model-picker v0.8.2 (2026-11-23)
 
 - **The monthly figure comes from a week only.** The report's "At this pace, about $X a month" now appears for `7d` only, not `24h`. Why: one busy day times 30 overstated it (on the author's ledger, 24h said about $1,142 a month while the week said about $673).

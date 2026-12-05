@@ -48,7 +48,7 @@ DEFAULT_PROMPT_OVERRIDES = {
 SHORT_DESCRIPTION_OVERRIDES = {
     "copy": "Format and copy output for Slack, email, Google Docs, Jira, Markdown, or rich text.",
     "setup-pulse": "Install the Claude Pulse token-usage statusline.",
-    "x": "Read and post X messages from an AI-agent workflow.",
+    "x": "Read, search, post and manage X from an AI-agent workflow (via xcli).",
     "skill-reviewer": "Review an Agent Skill against a practical quality rubric.",
     "find-session": "Find and resume past Claude Code or Codex sessions.",
     "gdoc-math": "Create Google Docs with native editable equations from Markdown and LaTeX.",

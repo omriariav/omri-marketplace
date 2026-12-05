@@ -1,0 +1,7 @@
+---
+description: List your X bookmarks: latest N or only what is new since last time.
+argument-hint: '[--limit N] [--new] [--peek]'
+allowed-tools: Bash(xcli:*), Read
+---
+
+Execute the **bookmarks** skill: read `${CLAUDE_PLUGIN_ROOT}/skills/bookmarks/SKILL.md` and follow it. Treat `$ARGUMENTS` as its input. Shared rules are in `${CLAUDE_PLUGIN_ROOT}/references/xcli.md`.

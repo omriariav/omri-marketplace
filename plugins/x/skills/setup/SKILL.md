@@ -16,9 +16,9 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 ## 1. Binary
 
 `command -v xcli`. If missing, propose the install command and run it only after the user agrees (`AskUserQuestion`):
-- `go install github.com/omriariav/xcli/cmd/xcli@latest` (`@latest` installs the newest published version; the repo is private for now, so this needs access to it).
+- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is public; `@latest` installs the newest published version, and the plugin needs v0.1.0 or newer).
 - Fallback: in a local checkout of the xcli repo, `make install`.
-- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm.
+- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm it is v0.1.0 or newer.
 
 ## 2. Status
 

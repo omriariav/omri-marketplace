@@ -21,4 +21,4 @@ Shared rules, exit codes and cost: `../../references/xcli.md`. Each post shown i
 | Mentions of the user | `xcli mentions --limit N` |
 | Posts a user liked | `xcli likes --user REF --limit N` (default: the authenticated user) |
 
-Present the markdown as printed or summarize it. To answer or quote one of the posts, hand off to the `tweet` skill with its id. To go deeper on one post, use `read`.
+Present the markdown as printed or summarize it. To answer or quote one of the posts, hand off to the `post` skill with its id. To go deeper on one post, use `read`.

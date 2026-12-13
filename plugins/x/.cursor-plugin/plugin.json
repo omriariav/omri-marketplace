@@ -6,5 +6,6 @@
     "name": "Omri Ariav",
     "email": "omri.ariav@gmail.com"
   },
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": "./.cursor-plugin/hooks.json"
 }

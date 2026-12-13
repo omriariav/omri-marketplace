@@ -1,0 +1,17 @@
+{
+  "description": "Ask before any xcli command that writes to X, even when the user's settings allow xcli (needs xcli v0.1.2 or newer; does nothing otherwise).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v xcli >/dev/null 2>&1 || exit 0; out=$(xcli guard claude-code 2>/dev/null) || exit 0; printf '%s' \"$out\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -65,7 +65,7 @@
         "search"
       ],
       "skills": [
-        "./skills/tweet",
+        "./skills/post",
         "./skills/read",
         "./skills/bookmarks",
         "./skills/timeline",

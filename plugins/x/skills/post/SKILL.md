@@ -1,19 +1,23 @@
 ---
-name: tweet
+name: post
 description: |
   Draft, preview and post to X (Twitter): single posts, threads, replies, quotes, media, and deleting your own post. Always asks approval first and learns the user's voice.
-  Use for "/x:tweet", "tweet this", "post a thread", "reply to this tweet", "delete that tweet".
+  Use for "/x:post", "post to X", "tweet this", "post a thread", "reply to this tweet", "delete that tweet".
   NOT for reading (use read), likes/reposts/follows (use engage), or DMs (use dm).
 argument-hint: '<text or topic to post> [--reply-to <url|id>]'
 allowed-tools: Bash(xcli count:*), Bash(xcli read:*), Bash(xcli preview:*), Bash(xcli whoami), Bash(xcli whoami:*), Bash(xcli help:*), Read, AskUserQuestion
 user-invocable: false
 ---
 
-# Tweet - draft, approve, post
+# Post - draft, approve, post
 
 Shared rules (the `--yes` approval rule, exit codes, text via files): `../../references/xcli.md`. If `xcli` is missing or exits 4, follow `../setup/SKILL.md`. Posting works with OAuth 1.0a or OAuth 2.0 credentials.
 
-Before drafting: if `LEARNINGS.local.json` does not exist in this directory, create it with the Write tool containing `{"entries": []}`. Then read `references/drafting-guidelines.md` and `LEARNINGS.local.json`. `LEARNINGS.json` is a shipped template only: never read it for voice and never put real preferences in it.
+Before drafting, locate the learned-voice file `LEARNINGS.local.json`:
+- It lives at `${CLAUDE_PLUGIN_DATA}/LEARNINGS.local.json` (kept across plugin updates). If that text appears literally, unsubstituted (non-Claude-Code agents), use `LEARNINGS.local.json` next to this `SKILL.md` instead.
+- If it is missing there, look for an old copy at `skills/post/` or `skills/tweet/` under `${CLAUDE_PLUGIN_ROOT}` and in sibling version directories next to it (the previous plugin versions). If you find one, copy its content to the new location and tell the user in one line. If none exists, create it with `{"entries": []}`.
+- File writes follow the user's permission mode and may prompt; that is expected.
+Then read `references/drafting-guidelines.md` and `LEARNINGS.local.json`. `LEARNINGS.json` (next to this file) is a shipped template only: never read it for voice and never put real preferences in it.
 
 ## Workflow
 
@@ -27,7 +31,7 @@ Before drafting: if `LEARNINGS.local.json` does not exist in this directory, cre
    - Who can reply: `--reply-settings following|mentionedUsers|subscribers|verified`; into a community: `--community ID`.
    - Thread: `xcli preview thread --from-file PARTS` (add `--reply-to <post>` to continue under an existing post). It validates every part before sending anything.
 5. **Show and ask.** Show the **full text** in a quote block with `(N/280)` (a thread: every part in full with its own count, `1/3: ... (278/280)`), the mode (new post, reply to X, quote of Y, media files, alt text) and the preview from step 4. Then `AskUserQuestion`: "Post it" / "Edit" / "Cancel".
-6. **Only on approval, run the same command without `preview` and with `--yes` added** (for example `xcli post --from-file PATH --yes`). Claude Code will then show its own permission prompt for it; that is expected, and the hard stop. Do not work around it (see the shared reference). The file content must not change between the preview and this run: if the text changes, the approval is void; go back to step 3.
+6. **Only on approval, run the same command without `preview` and with `--yes` added** (for example `xcli post --from-file PATH --yes`). Claude Code will then show its own permission prompt for it (it may come from the plugin's hook and carry its reason); that is expected, and the hard stop. Do not work around it (see the shared reference). The file content must not change between the preview and this run: if the text changes, the approval is void; go back to step 3.
 7. **Report.** Print the URL(s) from the JSON output (`url`; threads return an array with `part`). If a thread fails midway, the error lists the parts already published (ids and URLs) and, for `thread`, the unposted ones: report them and ask before deleting or continuing (`--reply-to` the last published part).
 8. **Learn.** Append observations to `LEARNINGS.local.json` (see below).
 

@@ -195,7 +195,7 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 | Command | What it does |
 |---|---|
 | `/x:read <url\|id> [--thread]` | Load a post (and the author's thread) into the conversation |
-| `/x:tweet <text>` | Draft, preview with X's real character count, approve, post (single, thread, reply, quote, media), delete; learns your voice |
+| `/x:post <text>` | Draft, preview with X's real character count, approve, post (single, thread, reply, quote, media), delete; learns your voice |
 | `/x:bookmarks [--new]` | Latest bookmarks, or only what is new since the last check |
 | `/x:timeline` | Home timeline, a user's posts, mentions, likes |
 | `/x:search <query> [--archive]` | Recent or full-archive search |
@@ -206,17 +206,17 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 | `/x:setup` | Install `xcli`, store credentials, OAuth 2.0 login |
 
 ```
-/x:tweet Announce the launch of our new attribution feature
+/x:post Announce the launch of our new attribution feature
 /x:read https://x.com/jack/status/20 --thread
 /x:bookmarks --new
 /x:search "from:jack has:media" --limit 10
 ```
 
-**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills pre-approve only read and preview commands (`xcli preview <command>` shows exactly what a command would send and cannot send anything). For every write the skill shows you the preview and asks, and then Claude Code shows its own permission prompt for the real command, which is the hard stop. Limit: if you have allowed `xcli` broadly in your own settings or run in a bypass mode, Claude Code will not prompt, and the skill's question plus `--yes` are then the only gates. These allow rules are a convenience, not a security boundary (Claude Code's own wording): `xcli`'s refusal to write without `--yes` and your approval are the actual controls.
+**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills pre-approve only read and preview commands (`xcli preview <command>` shows exactly what a command would send and cannot send anything). For every write the skill shows you the preview and asks, and then Claude Code shows its own permission prompt for the real command (it may come from the hook below), which is the hard stop. The plugin also ships a Claude Code hook (`hooks/hooks.json`) that runs `xcli guard claude-code` before every Bash call, in any session where the plugin is enabled (outside the /x skills and in subagents too), even when your own settings allow `xcli`. It asks before an `xcli` command that sends with `--yes`, and before `xcli` commands that change local things without it (`--output FILE`, `auth setup|login|bearer|logout`, `spec update`); it stays silent for reads, `xcli preview` and commands that only mention xcli. It needs xcli v0.1.2 or newer and does nothing with an older or missing xcli. See it with `/hooks`. To turn it off, disable the plugin (which also removes the skills) or set `disableAllHooks: true`, which turns off every hook; Claude Code documents no way to disable a single plugin hook. Limits: it parses one command line and is best-effort, so it does not see an alias, function or variable defined in an earlier command, a script or Makefile target that runs xcli, or a renamed binary, and a deliberately obfuscated command can get past it; Claude Code does not document whether a hook's "ask" prompts in bypass-permissions mode; in dontAsk mode a write is denied rather than prompted. The control is your approval of the exact command (the skill's question, Claude Code's prompt, the hook's prompt); `xcli`'s refusal to write without `--yes` only guarantees that nothing is sent by accident.
 
 **Setup (one-time):**
 ```bash
-go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.1 or newer; check with `xcli version`
+go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or newer; check with `xcli version`
 xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
 xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```

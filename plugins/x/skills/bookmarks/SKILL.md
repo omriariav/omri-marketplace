@@ -5,7 +5,7 @@ description: |
   Use for "/x:bookmarks", "my bookmarks", "what's new in my bookmarks", "what did I save on X".
   NOT for adding or removing a bookmark (use engage) or for likes (use timeline).
 argument-hint: '[--limit N] [--new] [--peek] [--folder ID]'
-allowed-tools: Bash(xcli:*), Read
+allowed-tools: Bash(xcli bookmarks), Bash(xcli bookmarks:*), Bash(xcli help:*), Read
 user-invocable: false
 ---
 

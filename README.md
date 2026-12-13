@@ -212,11 +212,11 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 /x:search "from:jack has:media" --limit 10
 ```
 
-**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills run the command without it first, show you what will be sent, ask, and add `--yes` only after you approve that exact action. The skills may run `xcli` without a permission prompt, so that approval step (the preview and the question) is the gate for writes; `xcli` itself also refuses any write without `--yes`.
+**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills pre-approve only read and preview commands (`xcli preview <command>` shows exactly what a command would send and cannot send anything). For every write the skill shows you the preview and asks, and then Claude Code shows its own permission prompt for the real command, which is the hard stop. Limit: if you have allowed `xcli` broadly in your own settings or run in a bypass mode, Claude Code will not prompt, and the skill's question plus `--yes` are then the only gates. These allow rules are a convenience, not a security boundary (Claude Code's own wording): `xcli`'s refusal to write without `--yes` and your approval are the actual controls.
 
 **Setup (one-time):**
 ```bash
-go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.0 or newer; check with `xcli version`
+go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.1 or newer; check with `xcli version`
 xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
 xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```

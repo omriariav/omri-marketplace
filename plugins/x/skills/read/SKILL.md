@@ -5,7 +5,7 @@ description: |
   Use for "/x:read <url>", "what does this tweet say", or a pasted x.com / twitter.com status link the user wants to discuss, summarize or reply to.
   NOT for timelines, search, profiles or bookmarks (use their skills) and NOT for posting (use tweet).
 argument-hint: '<x.com URL or numeric post id> [--thread] [--json]'
-allowed-tools: Bash(xcli:*), Read
+allowed-tools: Bash(xcli read:*), Bash(xcli help:*), Read
 user-invocable: false
 ---
 

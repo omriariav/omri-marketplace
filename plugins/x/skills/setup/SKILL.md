@@ -5,7 +5,7 @@ description: |
   Use for "/x:setup", "set up X", "xcli not found", "xcli auth error", "log in to X for bookmarks/DMs", or when another /x skill points here (exit code 4).
   NOT for using X (post, read, search, ...); other skills do that.
 argument-hint: '[status | keys | login | bearer]'
-allowed-tools: Bash(xcli:*), Bash(command:*), Bash(go install:*), Bash(go version:*), Bash(make install:*), Read, AskUserQuestion
+allowed-tools: Bash(xcli auth status), Bash(xcli auth status:*), Bash(xcli auth check:*), Bash(xcli auth scopes), Bash(xcli auth scopes:*), Bash(xcli version), Bash(xcli version:*), Bash(xcli help:*), Bash(command -v xcli), Read, AskUserQuestion
 user-invocable: false
 ---
 
@@ -15,10 +15,10 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 
 ## 1. Binary
 
-`command -v xcli`. If missing, propose the install command and run it only after the user agrees (`AskUserQuestion`):
-- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is public; `@latest` installs the newest published version, and the plugin needs v0.1.0 or newer).
+`command -v xcli`. If missing, tell the user exactly what will be installed and from where, then run the install (Claude Code will ask permission for it; that replaces a separate question):
+- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is public; `@latest` installs the newest published version, and the plugin needs v0.1.1 or newer).
 - Fallback: in a local checkout of the xcli repo, `make install`.
-- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm it is v0.1.0 or newer.
+- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm it is v0.1.1 or newer.
 
 ## 2. Status
 
@@ -32,7 +32,7 @@ Most operations work with OAuth 1.0a alone. OAuth 2.0 is needed only for the few
 - **OAuth 2.0, least privilege**: granted in small pieces. `xcli auth scopes` lists presets (`read`, `post`, `bookmarks`, `likes`, `follows`, `lists`, `dm`, ...) and scopes, marking what is granted. `xcli auth login --client-id ID` asks only for the minimum; `--for <preset|operationId>` grants what a feature needs; `--add` extends the existing grant (without it a login replaces it); `--readonly` drops write scopes; `--no-browser` prints the URL. A confidential client adds `--client-secret-stdin`.
   The login opens a browser and needs the app's OAuth 2.0 client id and the callback `http://127.0.0.1:8739/callback` registered under "User authentication settings" in the developer portal. **The user runs it** (suggest `! xcli auth login ...`); the agent proposes the command and does not try to complete the flow.
 - **Bearer (app-only reads)**: `xcli auth bearer` derives one from the OAuth 1.0a keys; `--token-stdin` stores one the user pipes in.
-- **Remove**: `xcli auth logout` needs one of `--oauth1`, `--oauth2`, `--bearer`, `--all`, and `--yes`. It deletes stored credentials, so follow the approval rule: run it without `--yes` to show what would be removed, ask, then add `--yes`.
+- **Remove**: `xcli auth logout` needs one of `--oauth1`, `--oauth2`, `--bearer`, `--all`, and `--yes`. It deletes stored credentials: run it without `--yes` once to show what would be removed (it exits 3), ask with `AskUserQuestion`, then add `--yes` (Claude Code will prompt for it). `xcli preview` does not cover `auth` commands.
 
 ## 4. Existing users and the macOS keychain
 
@@ -43,7 +43,7 @@ Credentials stored by the old plugin (keychain service `x-api`) are read by `xcl
   ```
   XCLI_KEYCHAIN_TIMEOUT=0 xcli auth status
   ```
-- **No Keychain**: set `XCLI_CRED_BACKEND=env` and supply `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`, so `xcli` never touches the Keychain.
+- **No Keychain**: the user sets `XCLI_CRED_BACKEND=env` and supplies `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET` in their own shell (the agent does not set credentials), so `xcli` never touches the Keychain.
 
 Then retry the original command.
 

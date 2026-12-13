@@ -5,7 +5,7 @@ description: |
   Use for "/x:user @handle", "who is @handle", "whoami on X", "which X account am I using".
   NOT for a user's posts (use timeline) or for follow/mute/block (use engage).
 argument-hint: '<@handle | id | me>'
-allowed-tools: Bash(xcli:*), Read
+allowed-tools: Bash(xcli user:*), Bash(xcli whoami), Bash(xcli whoami:*), Bash(xcli help:*), Read
 user-invocable: false
 ---
 

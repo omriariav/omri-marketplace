@@ -5,7 +5,7 @@ description: |
   Use for "/x:post", "post to X", "tweet this", "post a thread", "reply to this tweet", "delete that tweet".
   NOT for reading (use read), likes/reposts/follows (use engage), or DMs (use dm).
 argument-hint: '<text or topic to post> [--reply-to <url|id>]'
-allowed-tools: Bash(xcli count:*), Bash(xcli read:*), Bash(xcli preview:*), Bash(xcli whoami), Bash(xcli whoami:*), Bash(xcli help:*), Read, AskUserQuestion
+allowed-tools: Bash(xcli count:*), Bash(xcli read:*), Bash(xcli preview:*), Bash(xcli whoami), Bash(xcli whoami:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Read, AskUserQuestion
 user-invocable: false
 ---
 
@@ -29,10 +29,10 @@ Then read `references/drafting-guidelines.md` and `LEARNINGS.local.json`. `LEARN
    - Reply / quote: add `--reply-to <post>` / `--quote <post>` (flags below go after `xcli preview post`)
    - Media: add `--media PATH` (repeatable); `--alt TEXT` (repeatable) is the alt text of the `--media` file in the same position. Upload and post are one call, one approval. `--media-id ID` attaches media uploaded earlier with `xcli upload PATH`, which is also a write: preview it the same way first (`xcli preview upload PATH`).
    - Who can reply: `--reply-settings following|mentionedUsers|subscribers|verified`; into a community: `--community ID`.
-   - Thread: `xcli preview thread --from-file PARTS` (add `--reply-to <post>` to continue under an existing post). It validates every part before sending anything.
-5. **Show and ask.** Show the **full text** in a quote block with `(N/280)` (a thread: every part in full with its own count, `1/3: ... (278/280)`), the mode (new post, reply to X, quote of Y, media files, alt text) and the preview from step 4. Then `AskUserQuestion`: "Post it" / "Edit" / "Cancel".
+   - Thread: `xcli preview thread --from-file PARTS` (add `--reply-to <post>` to continue under an existing post). It validates every part before sending anything. For a thread of three or more parts, also run `xcli balance` now.
+5. **Show and ask.** Show the **full text** in a quote block with `(N/280)` (a thread: every part in full with its own count, `1/3: ... (278/280)`), the mode (new post, reply to X, quote of Y, media files, alt text) and the preview from step 4. Writes are billed: for a thread, give the likely total (parts times the measured price in the shared cost rules) and, for three or more parts, the current balance. Then `AskUserQuestion`: "Post it" / "Edit" / "Cancel".
 6. **Only on approval, run the same command without `preview` and with `--yes` added** (for example `xcli post --from-file PATH --yes`). Claude Code will then show its own permission prompt for it (it may come from the plugin's hook and carry its reason); that is expected, and the hard stop. Do not work around it (see the shared reference). The file content must not change between the preview and this run: if the text changes, the approval is void; go back to step 3.
-7. **Report.** Print the URL(s) from the JSON output (`url`; threads return an array with `part`). If a thread fails midway, the error lists the parts already published (ids and URLs) and, for `thread`, the unposted ones: report them and ask before deleting or continuing (`--reply-to` the last published part).
+7. **Report.** Print the URL(s) from the JSON output (`url`; threads return an array with `part`). After a thread of three or more parts, run `xcli balance` and report the balance and the difference. If a thread fails midway, the error lists the parts already published (ids and URLs) and, for `thread`, the unposted ones: report them and ask before deleting or continuing (`--reply-to` the last published part).
 8. **Learn.** Append observations to `LEARNINGS.local.json` (see below).
 
 ## Delete

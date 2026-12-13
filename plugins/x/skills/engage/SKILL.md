@@ -5,7 +5,7 @@ description: |
   Use for "/x:engage", "like this tweet", "follow @user", "mute @user", "bookmark this", "hide that reply".
   NOT for posting or replying (use post) or DMs (use dm).
 argument-hint: '<action> <post url|id | @handle>'
-allowed-tools: Bash(xcli preview:*), Bash(xcli whoami), Bash(xcli whoami:*), Bash(xcli read:*), Bash(xcli user:*), Bash(xcli help:*), Read, AskUserQuestion
+allowed-tools: Bash(xcli preview:*), Bash(xcli whoami), Bash(xcli whoami:*), Bash(xcli read:*), Bash(xcli user:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Read, AskUserQuestion
 user-invocable: false
 ---
 
@@ -29,4 +29,4 @@ Workflow:
 3. Tell the user in one line what will happen and to whom, then `AskUserQuestion` ("Do it" / "Cancel"). Block and mute are visible in effect, and block also removes follows in both directions: say so.
 4. On approval, run `xcli <action> <target> --yes`. Claude Code shows its own permission prompt for it; that is expected and may come from the plugin's hook, which shows its reason (see the shared reference). Report the result in one line.
 
-Several targets: list them all in one `AskUserQuestion` and run one command per target after approval. `bookmark` / `unbookmark` need the OAuth 2.0 login; without it they exit 4 and the error prints a `fix` command (also shown by `xcli auth check createUsersBookmark`; typically `xcli auth login --for bookmarks ...`). Relay that command to the user, do not compose one; see `../setup/SKILL.md`.
+Several targets: list them all in one `AskUserQuestion` and run one command per target after approval. Each action is billed (see the shared cost rules): check `xcli balance` before the batch and report it afterwards. `bookmark` / `unbookmark` need the OAuth 2.0 login; without it they exit 4 and the error prints a `fix` command (also shown by `xcli auth check createUsersBookmark`; typically `xcli auth login --for bookmarks ...`). Relay that command to the user, do not compose one; see `../setup/SKILL.md`.

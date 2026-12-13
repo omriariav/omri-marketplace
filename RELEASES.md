@@ -1,5 +1,10 @@
 # Releases
 
+## x v3.0.1 (2026-12-13)
+
+- **Writes cost money.** The shared reference said writes were cheap. They are billed from the same credit balance and can cost far more than a read: one post containing a link cost about $0.20 on 2026-12-13 (a single measurement; a post without a link, a reply, a like or a DM was not measured). Before a thread or a batch of writes the skills now state the likely total with the preview and report the balance afterwards; `/x:post` checks `xcli balance` before and after a thread of three or more parts. `post`, `engage` and `dm` may now run `xcli balance` (it costs nothing).
+- **What the hook does in each mode.** Verified on 2026-12-13: in a normal interactive Claude Code session the hook's "ask" shows a permission prompt with the guard's reason, also when an allow rule covers all of `xcli`, and in headless runs (`claude -p`) the ask becomes a refusal. It was not tested in bypass-permissions mode, where Claude Code's documentation does not say what happens to a hook's "ask": treat such sessions as unguarded for X writes. The README and `references/xcli.md` now say so.
+
 ## x v3.0.0 (2026-12-11)
 
 **Breaking:** the Python scripts are gone, the plugin now needs the `xcli` binary, and `/x:tweet` is now `/x:post`.

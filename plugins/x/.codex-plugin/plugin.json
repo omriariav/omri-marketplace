@@ -1,7 +1,7 @@
 {
   "name": "x",
-  "version": "2.1.2",
-  "description": "Post and read tweets on X (Twitter) from an AI-agent workflow. /x:tweet drafts, previews, and posts (single, threads, replies). /x:read fetches a tweet by URL or ID into context.",
+  "version": "3.0.0",
+  "description": "X (Twitter) from an AI-agent workflow, built on the xcli command-line tool: read posts and threads, timelines, search, bookmarks, profiles; draft and post with approval; like, follow, DM; and every other X API v2 operation through /x:api. Requires xcli.",
   "author": {
     "name": "Omri Ariav",
     "email": "omri.ariav@gmail.com"
@@ -14,13 +14,16 @@
     "x",
     "social",
     "posting",
-    "reading"
+    "reading",
+    "xcli",
+    "bookmarks",
+    "search"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "X",
-    "shortDescription": "Read and post X messages from an AI-agent workflow.",
-    "longDescription": "Post and read tweets on X (Twitter) from an AI-agent workflow. /x:tweet drafts, previews, and posts (single, threads, replies). /x:read fetches a tweet by URL or ID into context.",
+    "shortDescription": "Read, search, post and manage X from an AI-agent workflow (via xcli).",
+    "longDescription": "X (Twitter) from an AI-agent workflow, built on the xcli command-line tool: read posts and threads, timelines, search, bookmarks, profiles; draft and post with approval; like, follow, DM; and every other X API v2 operation through /x:api. Requires xcli.",
     "developerName": "Omri Ariav",
     "category": "Social",
     "capabilities": [

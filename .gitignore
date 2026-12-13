@@ -3,4 +3,4 @@ __pycache__/
 *.pyc
 
 # Per-installer learned preferences (seeded from LEARNINGS.json template, never committed)
-plugins/x/skills/tweet/LEARNINGS.local.json
+plugins/x/skills/post/LEARNINGS.local.json

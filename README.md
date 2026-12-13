@@ -186,45 +186,41 @@ markdown+LaTeX  →[pandoc]→  .docx (OMML)  →[gws upload + convert]→  Goog
 
 > Use `/copy:gdocs` for plain prose/tables with no math (clipboard, instant). Use `/gdoc-math` when the content has formulas that must stay editable.
 
-### `/x` - Post and Read on X (Twitter)
+### `/x` - X (Twitter) from the command line, via xcli
 
-Two skills under one plugin, sharing the same X API credentials.
+> **Not an official X product.** This plugin and the `xcli` tool it uses are unofficial and independent: not affiliated with, endorsed by or supported by X Corp. "X" and "Twitter" are trademarks of X Corp. The plugin calls X's public API with your own developer credentials; you are responsible for following X's developer terms and for the API charges on your account.
 
-> **⚠️ Migrating from the old `tweet` plugin?** This release renames the plugin (`tweet` → `x`) and moves its directory (`plugins/tweet/` → `plugins/x/`). Claude Code's plugin cache still points at the old path, so `/plugin update` will fail with `Plugin source not found at .../plugins/tweet`. Uninstall the old `tweet` plugin via `/plugin`, then install `x` fresh. Your Keychain credentials (service `x-api`) are untouched and will be picked up automatically. See `RELEASES.md` for the full migration path.
+Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a Go command-line client that covers the whole X API v2 (all 276 operations) plus curated everyday commands. The plugin holds no API logic: skills decide what to do and when to ask you, `xcli` does it.
 
-#### `/x:tweet` - Post
-
-Post tweets directly from Claude Code. Drafts the text, shows a preview with character count, and asks for approval before posting. Learns your voice over time from editing patterns and feedback.
-
-```
-/x:tweet Testing my new tweet skill from Claude Code
-/x:tweet Announce the launch of our new attribution feature
-```
-
-**Workflow:**
-1. Draft tweet text (or use your text as-is)
-2. Preview with character count (max 280)
-3. Approve / Edit / Cancel
-4. Posts via X API v2, returns tweet URL
-
-#### `/x:read` - Read
-
-Fetch a tweet by URL or ID via the X API v2 and load it into the conversation as markdown — with author, timestamp, metrics, replied-to / quoted context, and media. Useful for "summarize this thread", "draft a reply to this", or quoting a tweet in another piece of writing.
+| Command | What it does |
+|---|---|
+| `/x:read <url\|id> [--thread]` | Load a post (and the author's thread) into the conversation |
+| `/x:post <text>` | Draft, preview with X's real character count, approve, post (single, thread, reply, quote, media), delete; learns your voice |
+| `/x:bookmarks [--new]` | Latest bookmarks, or only what is new since the last check |
+| `/x:timeline` | Home timeline, a user's posts, mentions, likes |
+| `/x:search <query> [--archive]` | Recent or full-archive search |
+| `/x:user <@handle>` | Profile lookup, `whoami` |
+| `/x:engage` | Like, repost, bookmark, follow, mute, block, hide reply (and undo) |
+| `/x:dm` | List and send direct messages |
+| `/x:api` | Everything else: find an operation (`xcli ops`), read it (`xcli describe`), preview, run. Lists, spaces, communities, trends, usage, media, compliance, webhooks, streams, community notes, and more |
+| `/x:setup` | Install `xcli`, store credentials, OAuth 2.0 login |
 
 ```
-/x:read https://x.com/jack/status/20
-/x:read 20
+/x:post Announce the launch of our new attribution feature
+/x:read https://x.com/jack/status/20 --thread
+/x:bookmarks --new
+/x:search "from:jack has:media" --limit 10
 ```
 
-Hand the resulting tweet ID to `/x:tweet --reply-to <id>` to chain a reply. Note: each read is metered by X (~$0.005 / post read on the standard tier).
+**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills pre-approve only read and preview commands (`xcli preview <command>` shows exactly what a command would send and cannot send anything). For every write the skill shows you the preview and asks, and then Claude Code shows its own permission prompt for the real command (it may come from the hook below), which is the hard stop. The plugin also ships a Claude Code hook (`hooks/hooks.json`) that runs `xcli guard claude-code` before every Bash call, in any session where the plugin is enabled (outside the /x skills and in subagents too), even when your own settings allow `xcli`. It asks before an `xcli` command that sends with `--yes`, and before `xcli` commands that change local things without it (`--output FILE`, `auth setup|login|bearer|logout`, `spec update`); it stays silent for reads, `xcli preview` and commands that only mention xcli. It needs xcli v0.1.2 or newer and does nothing with an older or missing xcli. See it with `/hooks`. To turn it off, disable the plugin (which also removes the skills) or set `disableAllHooks: true`, which turns off every hook; Claude Code documents no way to disable a single plugin hook. Limits: it parses one command line and is best-effort, so it does not see an alias, function or variable defined in an earlier command, a script or Makefile target that runs xcli, or a renamed binary, and a deliberately obfuscated command can get past it; Claude Code does not document whether a hook's "ask" prompts in bypass-permissions mode; in dontAsk mode a write is denied rather than prompted. The control is your approval of the exact command (the skill's question, Claude Code's prompt, the hook's prompt); `xcli`'s refusal to write without `--yes` only guarantees that nothing is sent by accident.
 
 **Setup (one-time):**
 ```bash
-pip3 install requests-oauthlib
+go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or newer; check with `xcli version`
+xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
+xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```
-On first run, `/x:tweet` will pop up native macOS dialogs to store your X API credentials securely in Keychain (`/x:read` reuses the same credentials). Get keys from [developer.x.com](https://developer.x.com) → your app → Keys and Tokens (Consumer Key/Secret + Access Token/Secret with Read+Write permissions).
-
-Alternatively, set env vars in `~/.zshrc`: `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`.
+`xcli auth check <operation>` says whether an operation can run with your credentials and gives the one command that fixes it. Get keys from [developer.x.com](https://developer.x.com) -> your app -> Keys and Tokens. Alternatively set `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`. Credentials saved by earlier versions of this plugin (Keychain service `x-api`) are picked up automatically. X bills reads per resource from a prepaid balance, so the skills keep limits small and check `xcli balance` (your remaining API credit) before large reads.
 
 ### `/skill-reviewer` - Skill Design Evaluation
 

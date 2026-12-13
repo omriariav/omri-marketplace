@@ -5,7 +5,7 @@ description: |
   Use for "/x:api", "what can the X API do", "create a list", "get trends for ...", "check my API usage", or any X task no other /x skill names.
   NOT for plain post/read/search/DM/engage tasks (use those skills).
 argument-hint: '<what you want to do on X>'
-allowed-tools: Bash(xcli ops), Bash(xcli ops:*), Bash(xcli describe:*), Bash(xcli auth check:*), Bash(xcli auth status), Bash(xcli auth status:*), Bash(xcli preview:*), Bash(xcli help:*), Read, AskUserQuestion
+allowed-tools: Bash(xcli ops), Bash(xcli ops:*), Bash(xcli describe:*), Bash(xcli auth check:*), Bash(xcli auth status), Bash(xcli auth status:*), Bash(xcli preview:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Read, AskUserQuestion
 user-invocable: false
 ---
 

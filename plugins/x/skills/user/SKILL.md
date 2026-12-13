@@ -11,7 +11,7 @@ user-invocable: false
 
 # User (read-only)
 
-Shared rules, exit codes and cost: `../../references/xcli.md`. A user read costs about $0.010, so look up only the accounts asked about.
+Shared rules, exit codes and cost: `../../references/xcli.md`. User reads are billed (more than post reads), so look up only the accounts asked about.
 
 - Profile: `xcli user @handle` (also `me` or a numeric id).
 - The authenticated account: `xcli whoami`. Use it to confirm which account a post or like will come from before the user approves a write.

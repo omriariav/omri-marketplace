@@ -36,7 +36,12 @@ Read-only skills (`read`, `timeline`, `search`, `user`, `bookmarks`) never need 
 
 ## Cost
 
-X bills reads per resource: about $0.005 per post and $0.010 per user read. Keep `--limit` small (default to 10-20), never loop over many reads, and never fetch more than the user asked for. Writes are cheap but rate-limited.
+X bills reads per resource from a prepaid credit balance; prices vary by endpoint and are not in the API spec. Measured on 2026-12-13: reading 99 bookmarked posts cost $0.10 (about $0.001 per post) and looking up 14 users about $0.04. `xcli balance` shows the remaining balance (read-only, works with the app-only bearer token).
+
+- Keep `--limit` small (default to 10-20), never loop over many reads, and never fetch more than the user asked for.
+- Before a large read (more than about 100 resources, an archive search, or paging with no limit), say roughly what it will cost and check `xcli balance` first. After one, report the balance difference.
+- When the balance is low or 0, say so rather than retrying after a 402/403-style error.
+- Writes are cheap but rate-limited.
 
 ## References and ids
 

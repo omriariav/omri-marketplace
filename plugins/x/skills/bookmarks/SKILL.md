@@ -5,7 +5,7 @@ description: |
   Use for "/x:bookmarks", "my bookmarks", "what's new in my bookmarks", "what did I save on X".
   NOT for adding or removing a bookmark (use engage) or for likes (use timeline).
 argument-hint: '[--limit N] [--new] [--peek] [--folder ID]'
-allowed-tools: Bash(xcli bookmarks), Bash(xcli bookmarks:*), Bash(xcli help:*), Read
+allowed-tools: Bash(xcli bookmarks), Bash(xcli bookmarks:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Read
 user-invocable: false
 ---
 
@@ -16,6 +16,7 @@ Shared rules, exit codes and cost: `../../references/xcli.md`. Reading works wit
 - Latest N, newest bookmark first: `xcli bookmarks --limit N` (the default is 20; pass a smaller N unless the user wants more).
 - Only what is new since the last run: `xcli bookmarks --new`. The first run returns the latest `--limit` and records a baseline; later runs return just the additions.
 - Look without consuming: `xcli bookmarks --new --peek` does not move the baseline. Use it when the user only wants to know whether anything is new, or says "don't mark as seen".
+- A keyword search across all bookmarks: the API has no bookmark search, so fetch them once (text only) with a high `--limit` and filter locally. That is one paid read of every bookmark: say so and check `xcli balance` first (see the shared cost rules).
 - A folder: `xcli bookmarks --folder ID` (returns post ids only, no text or author; use `read` for any you need).
 
 After `--new` (without `--peek`) the items count as seen, so show all of them to the user in the same turn. Do not re-run `--new` to "check again". Summarize or group the items if asked; do not fetch the linked posts one by one (each read is billed).

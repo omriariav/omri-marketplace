@@ -5,7 +5,7 @@ description: |
   Use for "/x:setup", "set up X", "xcli not found", "xcli auth error", "log in to X for bookmarks/DMs", or when another /x skill points here (exit code 4).
   NOT for using X (post, read, search, ...); other skills do that.
 argument-hint: '[status | keys | login | bearer]'
-allowed-tools: Bash(xcli auth status), Bash(xcli auth status:*), Bash(xcli auth check:*), Bash(xcli auth scopes), Bash(xcli auth scopes:*), Bash(xcli version), Bash(xcli version:*), Bash(xcli help:*), Bash(command -v xcli), Read, AskUserQuestion
+allowed-tools: Bash(xcli auth status), Bash(xcli auth status:*), Bash(xcli auth check:*), Bash(xcli auth scopes), Bash(xcli auth scopes:*), Bash(xcli version), Bash(xcli version:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Bash(command -v xcli), Read, AskUserQuestion
 user-invocable: false
 ---
 
@@ -22,7 +22,7 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 
 ## 2. Status
 
-`xcli auth status` (no network, no secrets) shows each scheme: OAuth 1.0a, OAuth 2.0 (with granted scopes and expiry), bearer.
+`xcli auth status` (no network, no secrets) shows each scheme: OAuth 1.0a, OAuth 2.0 (with granted scopes and expiry), bearer. `xcli balance` (read-only) shows the remaining API credit; report it next to the status.
 
 ## 3. Credentials
 

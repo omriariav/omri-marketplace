@@ -220,7 +220,7 @@ go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or ne
 xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
 xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```
-`xcli auth check <operation>` says whether an operation can run with your credentials and gives the one command that fixes it. Get keys from [developer.x.com](https://developer.x.com) -> your app -> Keys and Tokens. Alternatively set `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`. Credentials saved by earlier versions of this plugin (Keychain service `x-api`) are picked up automatically. X bills reads per resource (about $0.005 per post, $0.010 per user), so the skills keep limits small.
+`xcli auth check <operation>` says whether an operation can run with your credentials and gives the one command that fixes it. Get keys from [developer.x.com](https://developer.x.com) -> your app -> Keys and Tokens. Alternatively set `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`. Credentials saved by earlier versions of this plugin (Keychain service `x-api`) are picked up automatically. X bills reads per resource from a prepaid balance, so the skills keep limits small and check `xcli balance` (your remaining API credit) before large reads.
 
 ### `/skill-reviewer` - Skill Design Evaluation
 

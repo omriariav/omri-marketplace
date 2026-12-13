@@ -5,7 +5,7 @@ description: |
   Use for "/x:search <query>", "what are people saying about ...", "find tweets from @user about ...".
   NOT for a user's feed (use timeline), a known post (use read), or post-count analytics (use api).
 argument-hint: '<query> [--limit N] [--archive] [--since ISO] [--until ISO]'
-allowed-tools: Bash(xcli search:*), Bash(xcli help:*), Read
+allowed-tools: Bash(xcli search:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Read
 user-invocable: false
 ---
 

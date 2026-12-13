@@ -5,7 +5,7 @@ description: |
   Use for "/x:timeline", "what's on my timeline", "what did @user post", "my mentions", "what did I like".
   NOT for keyword search (use search), a single post (use read), or bookmarks (use bookmarks).
 argument-hint: '[--user REF] [--mentions] [--likes] [--limit N]'
-allowed-tools: Bash(xcli timeline), Bash(xcli timeline:*), Bash(xcli mentions), Bash(xcli mentions:*), Bash(xcli likes), Bash(xcli likes:*), Bash(xcli help:*), Read
+allowed-tools: Bash(xcli timeline), Bash(xcli timeline:*), Bash(xcli mentions), Bash(xcli mentions:*), Bash(xcli likes), Bash(xcli likes:*), Bash(xcli balance), Bash(xcli balance:*), Bash(xcli help:*), Read
 user-invocable: false
 ---
 

@@ -16,9 +16,9 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 ## 1. Binary
 
 `command -v xcli`. If missing, tell the user exactly what will be installed and from where, then run the install (Claude Code will ask permission for it; that replaces a separate question):
-- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is public; `@latest` installs the newest published version, and the plugin needs v0.1.2 or newer; the plugin's write-guard hook needs it).
+- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is public; `@latest` installs the newest published version, and the plugin needs v0.1.2 or newer; the plugin's write-guard hook needs it. The link cost hint in `/x:post` needs v0.1.4 or newer).
 - Fallback: in a local checkout of the xcli repo, `make install`.
-- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm it is v0.1.2 or newer; with an older or missing `xcli` the hook does nothing.
+- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm it is v0.1.2 or newer; with an older or missing `xcli` the hook does nothing. Below v0.1.4 the link cost hint is missing and the write-guard hook misses some indirect writes, so suggest updating.
 
 ## 2. Status
 

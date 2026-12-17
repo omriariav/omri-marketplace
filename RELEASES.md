@@ -1,5 +1,11 @@
 # Releases
 
+## x v3.0.3 (2026-12-17)
+
+- **Link cost hint in `/x:post`.** X bills a post that contains a link far more than a plain post (measured on 2026-12-13: about $0.20 against about $0.01, one measurement from balance differences). With xcli v0.1.4 or newer the preview carries a `cost_hint` when the text has a link (each step of a thread). `/x:post` then says which part carries the link and the measured price, and adds the option "Post without the link" to the approval question. If you pick it, the link is removed, the text is counted and previewed again, and you approve again before anything is sent. It does not suggest moving the link into a reply, because nothing measured so far shows that a reply with a link costs less. If removing the link would leave a broken text, it treats the choice as an edit. With an older xcli the skill still notices links itself. `/x:api` points at the same hint for create-post requests, and `references/xcli.md` explains it.
+- **Better write guard in xcli v0.1.4.** The hook runs `xcli guard`, and v0.1.4 improves it. Fewer false prompts: inline Python passed as a quoted heredoc is read, and the guard asks only if that code could run xcli, instead of asking because a folder is called xcli. It also closes gaps present in v0.1.3: code run by an interpreter behind another tool (`uv run python -`, `caffeinate python3 -c`), interpreter options that hid code on stdin, and a heredoc opened inside `$(...)`. Update to v0.1.4.
+- **Setup.** The minimum stays xcli v0.1.2 (the write-guard hook); v0.1.4 or newer is recommended, and is needed for the link cost hint.
+
 ## x v3.0.2 (2026-12-13)
 
 - **The learned voice is saved in the right place again.** `/x:post` loads the post skill by reading `SKILL.md`, so Claude Code did not fill in `${CLAUDE_PLUGIN_DATA}` there, and the skill fell back to a file inside the plugin cache, which an update deletes. The `/x:post` command now passes the data directory, and the skill uses it first, then the directory Claude Code fills in when it loads the skill directly, and only then the file next to `SKILL.md`, telling you that it will not survive an update. It never takes the directory from the shell variable `CLAUDE_PLUGIN_DATA`, which can belong to another plugin. The one-time copy from older locations is unchanged.

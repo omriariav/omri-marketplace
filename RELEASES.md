@@ -1,5 +1,9 @@
 # Releases
 
+## whts v0.3.0 (2026-12-17)
+
+First version in this marketplace: `/whts` reads and searches your own WhatsApp Desktop chats on macOS through the read-only [`whts`](https://github.com/omriariav/whts-cli) CLI. Only you start it, it reads a bounded date range, and it stops when access is blocked. The files are a copy of the plugin in `whts-cli` at tag `v0.3.0`. Not affiliated with WhatsApp or Meta.
+
 ## x v3.0.3 (2026-12-17)
 
 - **Link cost hint in `/x:post`.** X bills a post that contains a link far more than a plain post (measured on 2026-12-13: about $0.20 against about $0.01, one measurement from balance differences). With xcli v0.1.4 or newer the preview carries a `cost_hint` when the text has a link (each step of a thread). `/x:post` then says which part carries the link and the measured price, and adds the option "Post without the link" to the approval question. If you pick it, the link is removed, the text is counted and previewed again, and you approve again before anything is sent. It does not suggest moving the link into a reply, because nothing measured so far shows that a reply with a link costs less. If removing the link would leave a broken text, it treats the choice as an edit. With an older xcli the skill still notices links itself. `/x:api` points at the same hint for create-post requests, and `references/xcli.md` explains it.

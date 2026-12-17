@@ -222,6 +222,24 @@ xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, g
 ```
 `xcli auth check <operation>` says whether an operation can run with your credentials and gives the one command that fixes it. Get keys from [developer.x.com](https://developer.x.com) -> your app -> Keys and Tokens. Alternatively set `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`. Credentials saved by earlier versions of this plugin (Keychain service `x-api`) are picked up automatically. X bills reads per resource from a prepaid balance, so the skills keep limits small and check `xcli balance` (your remaining API credit) before large reads. Writes are billed too: measured on 2026-12-13 (approximate, the balance moves in whole cents), a post with a link cost about $0.20, while a plain post, each part of a 2-part thread and a post with a video cost about $0.01 each, and six engage writes (a like, a repost and a mute, each undone) plus one user lookup about $0.07 in total. The link is the expensive part, and the skills say so before a post or thread that carries links; before a thread or a batch of writes they state the likely total and report the balance afterwards.
 
+### `/whts` - Read your own WhatsApp chats on macOS, via whts
+
+> **Not affiliated with WhatsApp or Meta.** The plugin and the `whts` tool it uses are unofficial.
+
+One skill on top of [`whts`](https://github.com/omriariav/whts-cli), a read-only command-line reader for the WhatsApp Desktop database on your Mac. It checks access, finds the chat, reads a bounded date range and says what it read.
+
+```
+/whts what did the book club decide about the next meeting?
+```
+
+- **Only you start it.** Claude Code and Codex are both set not to start it on their own. This was tested in Claude Code only.
+- **What it may run:** it pre-approves `whts doctor`, `chats`, `messages` and `search`, and not `export-media`, which writes files.
+- **Privacy:** what the agent reads goes to your AI provider, stays in the session transcript, and can be stored by plugins that record tool output, such as a memory plugin. Switch those off for sessions that read your chats.
+
+**Requirements:** macOS, WhatsApp Desktop, Full Disk Access for your terminal app, and `go install github.com/omriariav/whts-cli/cmd/whts@latest`.
+
+`plugins/whts` is a copy made from each [`whts-cli`](https://github.com/omriariav/whts-cli) release. Change it there, not here.
+
 ### `/skill-reviewer` - Skill Design Evaluation
 
 Evaluate any skill's design quality against [best practices](https://x.com/trq212/status/2033949937936085378). Scores 10 dimensions (29-point rubric), detects anti-patterns, and optionally applies safe fixes.

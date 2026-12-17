@@ -1,0 +1,12 @@
+{
+  "name": "whts",
+  "version": "0.3.0",
+  "description": "Read your own WhatsApp Desktop chats on macOS with the read-only whts CLI: /whts checks access, finds a chat and reads or searches a bounded range. Unofficial; not affiliated with WhatsApp or Meta.",
+  "author": {
+    "name": "Omri Ariav"
+  },
+  "homepage": "https://github.com/omriariav/whts-cli",
+  "repository": "https://github.com/omriariav/whts-cli",
+  "license": "MIT",
+  "keywords": ["whatsapp", "macos", "cli", "read-only"]
+}

@@ -102,4 +102,4 @@ def money(value):
 
 def summary(b):
     """'spend ~$85 of $100 cap (85%)'. The percent rounds down, so 99.6% never reads as 100% (not yet over)."""
-    return f"spend ~{money(b['usd'])} of {money(b['cap'])} cap ({math.floor(b['pct'] * 100)}%)"
+    return f"spend ~{money(b['usd'])} of {money(b['cap'])} cap ({math.floor(round(b['pct'] * 100, 6))}%)"

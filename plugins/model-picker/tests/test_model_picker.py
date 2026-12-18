@@ -2283,6 +2283,8 @@ results += [
     check("budget: over flag wins", level(spend(10, over=True)) == "over"),
     check("budget: cap read from the file", level(spend(40, cap=20)) == "over"),
     check("budget: 99.7% reads 99%, not 100%", "(99%)" in budget.summary(budget.read(spend(99.7)))),
+    check("budget: whole percents survive float error",
+          all(f"({v}%)" in budget.summary(budget.read(spend(v, name="pct.json"))) for v in (29, 57, 58, 81))),
 ]
 
 DBG = {"description": "debug the crash in the parser"}  # heuristic: opus/medium
@@ -2300,6 +2302,9 @@ asked_same = mp.decide(DBG, {**spend(97), **EN}, ask={"tier": "opus", "effort": 
 asked_cheap = mp.decide(DBG, {**spend(97), **EN}, ask={"tier": "haiku", "effort": None})
 asked_low = mp.decide(DBG, {**spend(97), **EN}, ask={"tier": None, "effort": "low"})
 asked_high = mp.decide(DBG, {**spend(97), **EN}, ask={"tier": None, "effort": "high"})
+asked_up = mp.decide(FIX, {**spend(85), **EN}, ask={"tier": "fable", "effort": None})
+asked_max = mp.decide(FIX, {**spend(85), **EN}, ask={"tier": None, "effort": "max"})
+asked_up_sh = mp.decide(FIX, spend(85), ask={"tier": "fable", "effort": None})
 note_en = mp.decide(DBG, {**spend(53), **EN})
 note_sh = mp.decide(DBG, spend(53))
 fab_en = mp.decide(FAB, {**spend(97), **EN})
@@ -2331,8 +2336,13 @@ results += [
           (asked_cheap["tier"], asked_cheap["effort"]) == ("sonnet", "low") and not asked_cheap["budget"]["kept_by"]),
     check("budget enforce: an effort-only ask below the step never blocks it",
           (asked_low["tier"], asked_low["effort"]) == ("sonnet", "low")),
-    check("budget enforce: an effort ask above the step wins for effort",
-          (asked_high["tier"], asked_high["effort"]) == ("sonnet", "high") and "you asked for high effort" in asked_high["reason"]),
+    check("budget enforce: an effort ask above the step wins up to the unstepped effort",
+          (asked_high["tier"], asked_high["effort"]) == ("sonnet", "medium") and "you asked for high effort" in asked_high["reason"]),
+    check("budget enforce: an ask above the unstepped pick never raises it",
+          (asked_up["tier"], asked_up["effort"]) == ("sonnet", "low") and "+ budget" in asked_up["source"]
+          and (asked_max["tier"], asked_max["effort"]) == ("sonnet", "medium")),
+    check("budget shadow: an ask above the pick records no upward step",
+          asked_up_sh["budget"]["would"] == "sonnet/medium -> sonnet/low"),
     check("budget enforce 50%: note in the reason only", (note_en["tier"], note_en["effort"]) == ("opus", "medium")
           and "spend ~$53 of $100 cap (53%)" in note_en["reason"]),
     check("budget shadow 50%: nothing in the reason", "spend" not in note_sh["reason"]
@@ -2414,8 +2424,8 @@ results += [
     check("budget report: counts by mode", _rep["budget_near"] == 5 and _rep["budget_would"] == 2
           and _rep["budget_stepped"] == 1 and _rep["budget_kept"] == 2),
     check("budget report: one clause per mode", "Spend cap: 5 launch(es)" in _txt
-          and "2 would step down in shadow mode, 1 stepped down" in _txt
-          and "opus/medium -> sonnet/low ×2" in _txt and "2 kept by your rule" in _txt),
+          and "2 would step down in shadow mode (opus/medium -> sonnet/low ×2), 1 stepped down (fable/high -> opus/medium ×1)" in _txt
+          and "2 kept by your rule" in _txt),
     check("budget report: enforce with every step kept is not called shadow",
           "shadow" not in _txt2 and "none stepped down" in _txt2),
 ]

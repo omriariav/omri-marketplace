@@ -634,7 +634,8 @@ def report(cfg, period="7d", now=None):
         "budget_would": sum(1 for d in would if d["budget"].get("mode") != "enforce"),
         "budget_stepped": sum(1 for d in would if d["budget"].get("mode") == "enforce"),
         "budget_kept": sum(1 for d in near if d["budget"].get("kept_by")),
-        "budget_steps": _count(d["budget"]["would"] for d in would),
+        "budget_steps": _count(d["budget"]["would"] for d in would if d["budget"].get("mode") != "enforce"),
+        "budget_steps_enforced": _count(d["budget"]["would"] for d in would if d["budget"].get("mode") == "enforce"),
     }
 
 
@@ -704,14 +705,16 @@ def _prompts_line(r):
 def _budget_line(r):
     """'Spend cap: 7 launch(es) checked at 80%+ of the daily cap; 3 would step down in shadow mode
     (opus/high -> sonnet/medium ×2, ...); 1 kept by your rule or a model you asked for.'"""
-    steps = ", ".join(f"{k} ×{v}" for k, v in sorted(r["budget_steps"].items(), key=lambda kv: -kv[1]))
+    def steps(key):
+        items = sorted((r.get(key) or {}).items(), key=lambda kv: -kv[1])
+        return f" ({', '.join(f'{k} ×{v}' for k, v in items)})" if items else ""
     parts = []
     if r.get("budget_would"):
-        parts.append(f"{r['budget_would']} would step down in shadow mode")
+        parts.append(f"{r['budget_would']} would step down in shadow mode{steps('budget_steps')}")
     if r.get("budget_stepped"):
-        parts.append(f"{r['budget_stepped']} stepped down")
+        parts.append(f"{r['budget_stepped']} stepped down{steps('budget_steps_enforced')}")
     out = f"Spend cap: {r['budget_near']} launch(es) checked at 80%+ of the daily cap; "
-    out += (", ".join(parts) or "none stepped down") + (f" ({steps})" if steps else "")
+    out += ", ".join(parts) or "none stepped down"
     if r.get("budget_kept"):
         out += f"; {r['budget_kept']} kept by your rule or a model you asked for"
     return out + "."

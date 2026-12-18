@@ -584,7 +584,7 @@ def apply_budget(base, out, inp, cfg, ask=None):
     tier, effort = _budget_target(base["tier"], base.get("effort"), b["level"], cfg)
     wanted = {**base, "tier": tier, "effort": effort}
     floored = fit_to_available(apply_floors(wanted, inp, cfg), cfg)
-    final = _ask_floor(floored, ask, cfg)
+    final = _ask_floor(floored, ask, out, cfg)
     kept_by = None
     if _pick(final) != _pick(floored):
         kept_by = f"you asked for {ask_text(ask)}"
@@ -610,17 +610,22 @@ def apply_budget(base, out, inp, cfg, ask=None):
     return res
 
 
-def _ask_floor(rec, ask, cfg):
+def _ask_floor(rec, ask, out, cfg):
     """A model or effort the user named in the prompt acts as a minimum on a stepped pick: the step still
-    applies where it does not conflict with the ask (an ask for a cheaper model never blocks it)."""
+    applies where it does not conflict with the ask (an ask for a cheaper model never blocks it). Capped at
+    the unstepped pick `out`: the spend step only ever lowers a pick, never raises it."""
     if not ask:
         return rec
     tier, effort = rec["tier"], rec.get("effort")
     want = ask.get("tier")
     if want in CLAUDE_TIERS and tier in CLAUDE_TIERS and CLAUDE_TIERS.index(want) > CLAUDE_TIERS.index(tier):
+        cap = out["tier"] if out["tier"] in CLAUDE_TIERS else tier
+        want = want if CLAUDE_TIERS.index(want) <= CLAUDE_TIERS.index(cap) else cap
         tier = want if want in available_tiers(cfg) else tier
-    if ask.get("effort") in FLOOR_EFFORTS and _effort_rank(ask["effort"]) > _effort_rank(effort):
-        effort = ask["effort"]
+    want_e = ask.get("effort")
+    if want_e in FLOOR_EFFORTS and _effort_rank(want_e) > _effort_rank(effort):
+        cap_e = out.get("effort")
+        effort = want_e if cap_e not in FLOOR_EFFORTS or _effort_rank(want_e) <= _effort_rank(cap_e) else cap_e
     return {**rec, "tier": tier, "effort": effort}
 
 

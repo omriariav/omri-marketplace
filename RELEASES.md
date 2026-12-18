@@ -1,5 +1,9 @@
 # Releases
 
+## skill-reviewer v1.1.1 (2026-12-18)
+
+- **More review notes in `LEARNINGS.md`.** Lessons from recent reviews: false positives in `score.py` (references a skill owns but nothing points at, runtime files flagged as stale references, an output format written as plain prose or as a pass-through rule, an empty missing-fields list in D9), a duplicate recommendation in `cleaner_checks.py` that can pick the stale copy, and how to score a skill that wraps a CLI. No change to the skill's instructions or scripts.
+
 ## whts v0.3.0 (2026-12-17)
 
 First version in this marketplace: `/whts` reads and searches your own WhatsApp Desktop chats on macOS through the read-only [`whts`](https://github.com/omriariav/whts-cli) CLI. Only you start it, it reads a bounded date range, and it stops when access is blocked. The files are a copy of the plugin in `whts-cli` at tag `v0.3.0`. Not affiliated with WhatsApp or Meta.

@@ -2462,6 +2462,28 @@ results += [
     check("router budget: the answer still gets model-picker's own step record",
           rb_on["budget"]["would"] == "sonnet/medium -> sonnet/low"),
 ]
+_bad_user = {"MODEL_PICKER_BUDGET_FILE": "~nosuchuser-mp/x.json"}
+_bad_age = {**spend(85, name="age.json"), "MODEL_PICKER_BUDGET_MAX_AGE": 10 ** 400}
+rb_bad, sent_bad = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1", **_bad_user})
+_cap = {}
+
+
+def _fake_router(task, tiers, rcfg):
+    _cap.update(rcfg)
+    return routers._result("sonnet", 0.9, "medium", "fake")
+
+
+mp._route(_fake_router, "openai-decisions", {"description": "x"},
+          {**spend(85, name="http.json"), "MODEL_PICKER_ROUTER_BUDGET": "1", "_key": "k"}, False)
+results += [
+    check("budget: a bad setting reads as no signal, never an error",
+          budget.read(_bad_user) is None and budget.read(_bad_age) is None),
+    check("budget: a launch with a bad budget setting still gets a pick",
+          mp.decide({"description": "debug the crash"}, _bad_age)["tier"] == "opus"),
+    check("router budget: a bad budget setting never skips the router call",
+          sent_bad is not None and "budget" not in sent_bad and rb_bad["source"].startswith("command")),
+    check("router budget: an HTTP decisions API never gets the spend", _cap and "_budget" not in _cap),
+]
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

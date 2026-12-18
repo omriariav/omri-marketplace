@@ -52,7 +52,15 @@ def _parse_utc(text):
 
 
 def read(cfg, now=None):
-    """The spend signal as a dict (usd, cap, pct, level), or None when the file gives no usable signal."""
+    """The spend signal as a dict (usd, cap, pct, level, day), or None when the file gives no usable signal.
+    Never raises: a bad setting (an unknown ~user path, a huge MAX_AGE) must not cost a launch or a router call."""
+    try:
+        return _read(cfg, now)
+    except Exception:
+        return None
+
+
+def _read(cfg, now=None):
     path = cfg.get("MODEL_PICKER_BUDGET_FILE")
     if not path or ZoneInfo is None:
         return None

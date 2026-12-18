@@ -2503,6 +2503,11 @@ results += [
           _cmd_prompt and "_budget" not in _cmd_prompt and "AI spend" not in _cmd_prompt["task"]),
     check("router budget: the launch path does (control)", "_budget" in _cap and "AI spend" in _cap["task"]),
 ]
+_seen.unlink(missing_ok=True)
+mp._prompt_route_call({"prompt": "please debug the parser crash", "session_id": "pr"},
+                      {**spend(97, name="prc.json"), **RB, "MODEL_PICKER_ROUTER": "command", "MODEL_PICKER_ROUTER_CMD": _echo})
+_pr_sent = json.loads(_seen.read_text()) if _seen.exists() else None
+results.append(check("router budget: the real prompt-route call never sends the spend", _quiet(_pr_sent)))
 
 # budget_applied: trusted only when the spend was sent; keeps the router's pick; floors still apply.
 _ans = lambda tier, effort, flag: ("cat >/dev/null; echo '" + json.dumps(  # noqa: E731

@@ -2441,73 +2441,99 @@ results += [
 # --- v0.9.2 spend for a command router (MODEL_PICKER_ROUTER_BUDGET) -------------
 _seen = BUD / "router-stdin.json"
 _echo = f"cat > {_seen}; echo '{{\"tier\": \"sonnet\", \"confidence\": 0.9}}'"
+RB = {"MODEL_PICKER_ROUTER_BUDGET": "1", "MODEL_PICKER_BUDGET_ENFORCE": "1"}
 
 
-def _stdin_after(extra):
+def _stdin_after(extra, usd=85):
     _seen.unlink(missing_ok=True)
-    rec = mp.decide({"description": "debug the crash"}, {**spend(85, name="rb.json"), "MODEL_PICKER_ROUTER": "command",
+    rec = mp.decide({"description": "debug the crash"}, {**spend(usd, name="rb.json"), "MODEL_PICKER_ROUTER": "command",
                                                          "MODEL_PICKER_ROUTER_CMD": _echo, **extra}, for_launch=True)
     return rec, (json.loads(_seen.read_text()) if _seen.exists() else None)
 
 
-rb_on, sent_on = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1"})
+rb_on, sent_on = _stdin_after(RB)
 rb_off, sent_off = _stdin_after({})
-rb_none, sent_none = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1", "MODEL_PICKER_BUDGET_FILE": str(BUD / "none.json")})
-_flag = "cat >/dev/null; echo '{\"tier\": \"sonnet\", \"effort\": \"low\", \"confidence\": 0.9, \"budget_applied\": true}'"
-_noflag = "cat >/dev/null; echo '{\"tier\": \"sonnet\", \"effort\": \"medium\", \"confidence\": 0.9}'"
-_rcfg = lambda cmd, **x: {**spend(97, name="ra.json"), "MODEL_PICKER_ROUTER": "command",  # noqa: E731
-                          "MODEL_PICKER_ROUTER_CMD": cmd, "MODEL_PICKER_ROUTER_BUDGET": "1", **x}
-ra_sh = mp.decide({"description": "debug the crash"}, _rcfg(_flag), for_launch=True)
-ra_en = mp.decide({"description": "debug the crash"}, _rcfg(_flag, MODEL_PICKER_BUDGET_ENFORCE="1"), for_launch=True)
-rn_en = mp.decide({"description": "debug the crash"}, _rcfg(_noflag, MODEL_PICKER_BUDGET_ENFORCE="1"), for_launch=True)
-rx_off = mp.decide({"description": "debug the crash"}, _rcfg(_flag, MODEL_PICKER_ROUTER_BUDGET="0"), for_launch=True)
-_rr = fresh_state()
-ledger.append(_rr, {"kind": "decision", "outcome": "missing", "tool_use_id": "r1",
-                    "budget": {"level": "high", "mode": "shadow", "would": None, "router_applied": True}})
-results += [
-    check("router budget: a command router gets the spend level when asked",
-          sent_on and sent_on.get("budget") == {"level": "near", "pct": 0.85, "usd": 85.0, "cap": 100.0}
-          and rb_on["source"].startswith("command")),
-    check("router budget: off by default", sent_off and "budget" not in sent_off),
-    check("router budget: no signal, no key", sent_none and "budget" not in sent_none),
-    check("router budget: the answer still gets model-picker's own step record",
-          rb_on["budget"]["would"] == "sonnet/medium -> sonnet/low"),
-]
+rb_shadow, sent_shadow = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1"})
+rb_note, sent_note = _stdin_after(RB, usd=60)
+rb_none, sent_none = _stdin_after({**RB, "MODEL_PICKER_BUDGET_FILE": str(BUD / "none.json")})
 _bad_user = {"MODEL_PICKER_BUDGET_FILE": "~nosuchuser-mp/x.json"}
 _bad_age = {**spend(85, name="age.json"), "MODEL_PICKER_BUDGET_MAX_AGE": 10 ** 400}
-rb_bad, sent_bad = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1", **_bad_user})
-_cap = {}
-
-
-def _fake_router(task, tiers, rcfg):
-    _cap.update(rcfg)
-    return routers._result("sonnet", 0.9, "medium", "fake")
-
-
-mp._route(_fake_router, "openai-decisions", {"description": "x"},
-          {**spend(85, name="http.json"), "MODEL_PICKER_ROUTER_BUDGET": "1", "_key": "k"}, False)
+rb_bad, sent_bad = _stdin_after({**RB, **_bad_user})
+_LINE = ("Today's AI spend: 85% of the daily soft cap ($85 of $100). "
+         "Prefer a cheaper model or lower effort where the task allows it.")
+_quiet = lambda sent: bool(sent) and "budget" not in sent and "AI spend" not in sent["task"]  # noqa: E731
 results += [
+    check("router budget: with enforcement on, a command router gets the spend (stdin + task line)",
+          sent_on and sent_on.get("budget") == {"level": "near", "pct": 0.85, "usd": 85.0, "cap": 100.0}
+          and sent_on["task"].endswith(_LINE) and rb_on["source"].startswith("command")),
+    check("router budget: off by default", _quiet(sent_off)),
+    check("router budget: shadow mode sends nothing", _quiet(sent_shadow)),
+    check("router budget: below 80% sends nothing", _quiet(sent_note)),
+    check("router budget: no signal, nothing sent", _quiet(sent_none)),
+    check("router budget: the answer still gets model-picker's own step",
+          rb_on["budget"]["would"] == "sonnet/medium -> sonnet/low" and (rb_on["tier"], rb_on["effort"]) == ("sonnet", "low")),
     check("budget: a bad setting reads as no signal, never an error",
           budget.read(_bad_user) is None and budget.read(_bad_age) is None),
     check("budget: a launch with a bad budget setting still gets a pick",
           mp.decide({"description": "debug the crash"}, _bad_age)["tier"] == "opus"),
     check("router budget: a bad budget setting never skips the router call",
-          sent_bad is not None and "budget" not in sent_bad and rb_bad["source"].startswith("command")),
-    check("router budget: an HTTP decisions API never gets the spend", _cap and "_budget" not in _cap),
-    check("router budget: the task text ends with the spend line",
-          sent_on["task"].endswith("Today's AI spend: 85% of the daily soft cap ($85 of $100). "
-                                   "Prefer a cheaper model or lower effort where the task allows it.")),
-    check("router budget: budget_applied keeps the router's pick, in shadow and enforce",
-          ra_sh["budget"].get("router_applied") and ra_sh["budget"]["would"] is None
-          and (ra_en["tier"], ra_en["effort"]) == ("sonnet", "low") and "already weighed by the router" in ra_en["reason"]),
-    check("router budget: without the flag the step still runs", rn_en["effort"] == "low" and rn_en["tier"] == "sonnet"
+          _quiet(sent_bad) and rb_bad["source"].startswith("command")),
+]
+
+_cap = {}
+
+
+def _fake_router(task, tiers, rcfg):
+    _cap.update(rcfg, task=task)
+    return routers._result("sonnet", 0.9, "medium", "fake")
+
+
+mp._route(_fake_router, "openai-decisions", {"description": "x"}, {**spend(97, name="http.json"), **RB, "_key": "k"},
+          False, spend=True)
+_http = dict(_cap)
+_cap.clear()
+mp._route(_fake_router, "command", {"description": "x"}, {**spend(97, name="pr.json"), **RB}, False)  # prompt-route call
+_cmd_prompt = dict(_cap)
+_cap.clear()
+mp._route(_fake_router, "command", {"description": "x"}, {**spend(97, name="la.json"), **RB}, False, spend=True)
+results += [
+    check("router budget: an HTTP decisions API never gets the spend",
+          _http and "_budget" not in _http and "AI spend" not in _http["task"]),
+    check("router budget: the prompt-route path never gets the spend",
+          _cmd_prompt and "_budget" not in _cmd_prompt and "AI spend" not in _cmd_prompt["task"]),
+    check("router budget: the launch path does (control)", "_budget" in _cap and "AI spend" in _cap["task"]),
+]
+
+# budget_applied: trusted only when the spend was sent; keeps the router's pick; floors still apply.
+_ans = lambda tier, effort, flag: ("cat >/dev/null; echo '" + json.dumps(  # noqa: E731
+    {"tier": tier, "effort": effort, "confidence": 0.9, **({"budget_applied": True} if flag else {})}) + "'")
+_rcfg = lambda cmd, **x: {**spend(97, name="ra.json"), "MODEL_PICKER_ROUTER": "command",  # noqa: E731
+                          "MODEL_PICKER_ROUTER_CMD": cmd, **RB, **x}
+_D = {"description": "debug the crash"}
+ra_en = mp.decide(_D, _rcfg(_ans("opus", "high", True)), for_launch=True)
+rn_en = mp.decide(_D, _rcfg(_ans("opus", "high", False)), for_launch=True)
+rx_sh = mp.decide(_D, _rcfg(_ans("opus", "high", True), MODEL_PICKER_BUDGET_ENFORCE="0"), for_launch=True)
+rx_off = mp.decide(_D, _rcfg(_ans("opus", "high", True), MODEL_PICKER_ROUTER_BUDGET="0"), for_launch=True)
+ra_fl = mp.decide(_D, _rcfg(_ans("sonnet", "low", True), MODEL_PICKER_FLOORS='{"debug": "opus/high"}'), for_launch=True)
+_rr = fresh_state()
+ledger.append(_rr, {"kind": "decision", "outcome": "missing", "tool_use_id": "r1",
+                    "budget": {"level": "high", "mode": "enforce", "would": None, "router_applied": True}})
+_rr_txt = ledger.format_report(ledger.report(_rr, "7d"))
+results += [
+    check("router budget: budget_applied keeps the router's pick", (ra_en["tier"], ra_en["effort"]) == ("opus", "high")
+          and ra_en["budget"].get("router_applied") and "already weighed by the router" in ra_en["reason"]
+          and "+ budget" not in ra_en["source"]),
+    check("router budget: without the flag the step runs", (rn_en["tier"], rn_en["effort"]) == ("sonnet", "medium")
           and rn_en["source"].endswith("+ budget")),
-    check("router budget: the flag counts only when the spend was sent",
-          not rx_off["budget"].get("router_applied") and rx_off["budget"].get("wanted") == "sonnet/low"),
-    check("router budget: report counts router-weighed launches",
-          "1 already weighed by the router" in ledger.format_report(ledger.report(_rr, "7d"))),
-    check("router budget: no spend line when off or no signal",
-          "AI spend" not in sent_off["task"] and "AI spend" not in sent_none["task"] and "AI spend" not in sent_bad["task"]),
+    check("router budget: the flag is ignored in shadow mode (nothing was sent)",
+          not rx_sh["budget"].get("router_applied") and rx_sh["budget"]["would"] == "opus/high -> sonnet/medium"
+          and (rx_sh["tier"], rx_sh["effort"]) == ("opus", "high") and "spend" not in rx_sh["reason"]),
+    check("router budget: the flag is ignored when the spend was not sent",
+          not rx_off["budget"].get("router_applied") and (rx_off["tier"], rx_off["effort"]) == ("sonnet", "medium")),
+    check("router budget: a floor still raises a router-weighed pick", (ra_fl["tier"], ra_fl["effort"]) == ("opus", "high")
+          and ra_fl["budget"].get("router_applied")),
+    check("router budget: report counts router-weighed launches apart",
+          "1 already weighed by the router" in _rr_txt and "kept by your rule" not in _rr_txt),
 ]
 
 print(f"\n{sum(results)}/{len(results)} passed")

@@ -223,8 +223,8 @@ def command(task, tiers, cfg):
         raise ValueError("MODEL_PICKER_ROUTER_CMD is not set")
     req = {"task": task, "tiers": tiers, "efforts": EFFORTS}
     if cfg.get("_budget"):
-        # Information only (MODEL_PICKER_ROUTER_BUDGET=1): model-picker applies its own spend step to the answer,
-        # so a router that also lowers its pick for spend steps the pick down twice.
+        # MODEL_PICKER_ROUTER_BUDGET=1 (with enforcement on): the router may weigh the spend. If it does, it answers
+        # "budget_applied": true, and model-picker does not step its pick again.
         req["budget"] = cfg["_budget"]
     out = run_shell(cmd, cfg["_timeout"], json.dumps(req), keep_stderr=True)
     data = json.loads(out)

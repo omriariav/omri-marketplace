@@ -1,0 +1,7 @@
+{
+  "description": "Template only. On first run, this file is copied to LEARNINGS.local.json (untracked, per-installer) — that copy is what actually gets read before drafting and appended to after posting. Do not edit this template with real preferences; it ships with the plugin and is seen by every installer.",
+  "entries": [
+    {"date": "2026-01-01", "category": "tone", "observation": "Example: prefers a direct, factual tone — no hype, no filler words."},
+    {"date": "2026-01-01", "category": "structure", "observation": "Example: prefers threads over a single tweet when a topic has more than one distinct point."}
+  ]
+}

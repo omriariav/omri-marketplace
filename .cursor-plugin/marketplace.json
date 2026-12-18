@@ -12,7 +12,7 @@
       "name": "copy",
       "source": "plugins/copy",
       "description": "Format and copy AI-assistant output to clipboard for Slack, Email, Google Chat, Google Docs, or Jira.",
-      "version": "2.4.0",
+      "version": "2.4.1",
       "author": {
         "name": "Omri Ariav",
         "email": "omri.ariav@gmail.com"
@@ -46,8 +46,8 @@
     {
       "name": "x",
       "source": "plugins/x",
-      "description": "Post and read tweets on X (Twitter) from an AI-agent workflow. /x:tweet drafts, previews, and posts (single, threads, replies). /x:read fetches a tweet by URL or ID into context.",
-      "version": "2.1.2",
+      "description": "X (Twitter) from an AI-agent workflow, built on the xcli command-line tool: read posts and threads, timelines, search, bookmarks, profiles; draft and post with approval; like, follow, DM; and every other X API v2 operation through /x:api. Requires xcli.",
+      "version": "3.0.3",
       "author": {
         "name": "Omri Ariav",
         "email": "omri.ariav@gmail.com"
@@ -59,7 +59,10 @@
         "x",
         "social",
         "posting",
-        "reading"
+        "reading",
+        "xcli",
+        "bookmarks",
+        "search"
       ]
     },
     {
@@ -172,6 +175,44 @@
         "ben-gurion",
         "weather",
         "travel"
+      ]
+    },
+    {
+      "name": "model-picker",
+      "source": "plugins/model-picker",
+      "description": "Picks the right Claude model per Anthropic's Nov 2026 guidance: injects model/effort rules at session start, checks Agent/team/Workflow launches for an explicit task-appropriate model, and gives per-request recommendations.",
+      "version": "0.9.1",
+      "author": {
+        "name": "Omri Ariav",
+        "email": "omri.ariav@gmail.com"
+      },
+      "category": "Utilities",
+      "keywords": [
+        "model",
+        "subagents",
+        "agents",
+        "effort",
+        "cost",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ]
+    },
+    {
+      "name": "whts",
+      "source": "plugins/whts",
+      "description": "Read your own WhatsApp Desktop chats on macOS with the read-only whts CLI: /whts checks access, finds a chat and reads or searches a bounded range. Unofficial; not affiliated with WhatsApp or Meta.",
+      "version": "0.3.0",
+      "author": {
+        "name": "Omri Ariav"
+      },
+      "category": "Utilities",
+      "keywords": [
+        "whatsapp",
+        "macos",
+        "cli",
+        "read-only"
       ]
     }
   ]

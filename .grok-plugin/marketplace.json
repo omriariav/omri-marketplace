@@ -47,7 +47,7 @@
     {
       "name": "x",
       "source": "./plugins/x",
-      "description": "Post and read tweets on X (Twitter) from an AI-agent workflow. /x:tweet drafts, previews, and posts (single, threads, replies). /x:read fetches a tweet by URL or ID into context.",
+      "description": "X (Twitter) from an AI-agent workflow, built on the xcli command-line tool: read posts and threads, timelines, search, bookmarks, profiles; draft and post with approval; like, follow, DM; and every other X API v2 operation through /x:api. Requires xcli.",
       "author": {
         "name": "Omri Ariav",
         "email": "omri.ariav@gmail.com"
@@ -59,11 +59,22 @@
         "x",
         "social",
         "posting",
-        "reading"
+        "reading",
+        "xcli",
+        "bookmarks",
+        "search"
       ],
       "skills": [
-        "./skills/tweet",
-        "./skills/read"
+        "./skills/post",
+        "./skills/read",
+        "./skills/bookmarks",
+        "./skills/timeline",
+        "./skills/search",
+        "./skills/user",
+        "./skills/engage",
+        "./skills/dm",
+        "./skills/api",
+        "./skills/setup"
       ]
     },
     {
@@ -185,6 +196,45 @@
       ],
       "skills": [
         "./skills/natbag"
+      ]
+    },
+    {
+      "name": "model-picker",
+      "source": "./plugins/model-picker",
+      "description": "Picks the right Claude model per Anthropic's Nov 2026 guidance: injects model/effort rules at session start, checks Agent/team/Workflow launches for an explicit task-appropriate model, and gives per-request recommendations.",
+      "author": {
+        "name": "Omri Ariav",
+        "email": "omri.ariav@gmail.com"
+      },
+      "category": "utilities",
+      "keywords": [
+        "model",
+        "subagents",
+        "agents",
+        "effort",
+        "cost",
+        "haiku",
+        "sonnet",
+        "opus",
+        "fable"
+      ]
+    },
+    {
+      "name": "whts",
+      "source": "./plugins/whts",
+      "description": "Read your own WhatsApp Desktop chats on macOS with the read-only whts CLI: /whts checks access, finds a chat and reads or searches a bounded range. Unofficial; not affiliated with WhatsApp or Meta.",
+      "author": {
+        "name": "Omri Ariav"
+      },
+      "category": "utilities",
+      "keywords": [
+        "whatsapp",
+        "macos",
+        "cli",
+        "read-only"
+      ],
+      "skills": [
+        "./skills/whts"
       ]
     }
   ]

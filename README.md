@@ -72,6 +72,7 @@ All marketplace entries have native manifests on all four runtimes. Component be
 | `copy` commands | Native commands + skills | Native skills | Native commands + skills | Native commands + skills |
 | `coacher` frame | Session-start hook + skill | Manual skill | Session-start hook + skill | Always-on rule + skill |
 | `natbag` snapshot | Hook + invocation fallback | Invocation fallback | Hook + invocation fallback | Invocation fallback |
+| `model-picker` rules + launch checks | Session-start + PreToolUse hooks + skill | Manual skill | Manual skill | Manual skill |
 
 `setup-pulse` and `claude-reviewer` can be invoked from every runtime, but their purpose remains configuring or reviewing Claude Code.
 
@@ -185,45 +186,59 @@ markdown+LaTeX  →[pandoc]→  .docx (OMML)  →[gws upload + convert]→  Goog
 
 > Use `/copy:gdocs` for plain prose/tables with no math (clipboard, instant). Use `/gdoc-math` when the content has formulas that must stay editable.
 
-### `/x` - Post and Read on X (Twitter)
+### `/x` - X (Twitter) from the command line, via xcli
 
-Two skills under one plugin, sharing the same X API credentials.
+> **Not an official X product.** This plugin and the `xcli` tool it uses are unofficial and independent: not affiliated with, endorsed by or supported by X Corp. "X" and "Twitter" are trademarks of X Corp. The plugin calls X's public API with your own developer credentials; you are responsible for following X's developer terms and for the API charges on your account.
 
-> **⚠️ Migrating from the old `tweet` plugin?** This release renames the plugin (`tweet` → `x`) and moves its directory (`plugins/tweet/` → `plugins/x/`). Claude Code's plugin cache still points at the old path, so `/plugin update` will fail with `Plugin source not found at .../plugins/tweet`. Uninstall the old `tweet` plugin via `/plugin`, then install `x` fresh. Your Keychain credentials (service `x-api`) are untouched and will be picked up automatically. See `RELEASES.md` for the full migration path.
+Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a Go command-line client that covers the whole X API v2 (all 276 operations) plus curated everyday commands. The plugin holds no API logic: skills decide what to do and when to ask you, `xcli` does it.
 
-#### `/x:tweet` - Post
-
-Post tweets directly from Claude Code. Drafts the text, shows a preview with character count, and asks for approval before posting. Learns your voice over time from editing patterns and feedback.
-
-```
-/x:tweet Testing my new tweet skill from Claude Code
-/x:tweet Announce the launch of our new attribution feature
-```
-
-**Workflow:**
-1. Draft tweet text (or use your text as-is)
-2. Preview with character count (max 280)
-3. Approve / Edit / Cancel
-4. Posts via X API v2, returns tweet URL
-
-#### `/x:read` - Read
-
-Fetch a tweet by URL or ID via the X API v2 and load it into the conversation as markdown — with author, timestamp, metrics, replied-to / quoted context, and media. Useful for "summarize this thread", "draft a reply to this", or quoting a tweet in another piece of writing.
+| Command | What it does |
+|---|---|
+| `/x:read <url\|id> [--thread]` | Load a post (and the author's thread) into the conversation |
+| `/x:post <text>` | Draft, preview with X's real character count, approve, post (single, thread, reply, quote, media), delete; learns your voice |
+| `/x:bookmarks [--new]` | Latest bookmarks, or only what is new since the last check |
+| `/x:timeline` | Home timeline, a user's posts, mentions, likes |
+| `/x:search <query> [--archive]` | Recent or full-archive search |
+| `/x:user <@handle>` | Profile lookup, `whoami` |
+| `/x:engage` | Like, repost, bookmark, follow, mute, block, hide reply (and undo) |
+| `/x:dm` | List and send direct messages |
+| `/x:api` | Everything else: find an operation (`xcli ops`), read it (`xcli describe`), preview, run. Lists, spaces, communities, trends, usage, media, compliance, webhooks, streams, community notes, and more |
+| `/x:setup` | Install `xcli`, store credentials, OAuth 2.0 login |
 
 ```
-/x:read https://x.com/jack/status/20
-/x:read 20
+/x:post Announce the launch of our new attribution feature
+/x:read https://x.com/jack/status/20 --thread
+/x:bookmarks --new
+/x:search "from:jack has:media" --limit 10
 ```
 
-Hand the resulting tweet ID to `/x:tweet --reply-to <id>` to chain a reply. Note: each read is metered by X (~$0.005 / post read on the standard tier).
+**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills pre-approve only read and preview commands (`xcli preview <command>` shows exactly what a command would send and cannot send anything). For every write the skill shows you the preview and asks, and then Claude Code shows its own permission prompt for the real command (it may come from the hook below), which is the hard stop. The plugin also ships a Claude Code hook (`hooks/hooks.json`) that runs `xcli guard claude-code` before every Bash call, in any session where the plugin is enabled (outside the /x skills and in subagents too), even when your own settings allow `xcli`. It asks before an `xcli` command that sends with `--yes`, and before `xcli` commands that change local things without it (`--output FILE`, `auth setup|login|bearer|logout`, `spec update`); it stays silent for reads, `xcli preview` and commands that only mention xcli. It needs xcli v0.1.2 or newer and does nothing with an older or missing xcli. See it with `/hooks`. To turn it off, disable the plugin (which also removes the skills) or set `disableAllHooks: true`, which turns off every hook; Claude Code documents no way to disable a single plugin hook. Limits: it parses one command line and is best-effort, so it does not see an alias, function or variable defined in an earlier command, a script or Makefile target that runs xcli, or a renamed binary, and a deliberately obfuscated command can get past it; in dontAsk mode a write is denied rather than prompted. Verified on 2026-12-13: in a normal interactive Claude Code session the hook's "ask" shows a permission prompt with the guard's reason, also when an allow rule covers all of `xcli`, and in headless runs (`claude -p`) the ask becomes a refusal. Verified on 2026-12-13 with Claude Code 2.1.346: in a headless bypass-permissions run (the setting that skips permission prompts) the hook's "ask" still stopped the write (it became a refusal) while a read ran. An interactive bypass-permissions session was not tested, and this is observed behaviour of one version, not a documented guarantee, so still review commands yourself there. The control is your approval of the exact command (the skill's question, Claude Code's prompt, the hook's prompt); `xcli`'s refusal to write without `--yes` only guarantees that nothing is sent by accident.
 
 **Setup (one-time):**
 ```bash
-pip3 install requests-oauthlib
+go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or newer (v0.1.4 recommended); check with `xcli version`
+xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
+xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```
-On first run, `/x:tweet` will pop up native macOS dialogs to store your X API credentials securely in Keychain (`/x:read` reuses the same credentials). Get keys from [developer.x.com](https://developer.x.com) → your app → Keys and Tokens (Consumer Key/Secret + Access Token/Secret with Read+Write permissions).
+`xcli auth check <operation>` says whether an operation can run with your credentials and gives the one command that fixes it. Get keys from [developer.x.com](https://developer.x.com) -> your app -> Keys and Tokens. Alternatively set `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`. Credentials saved by earlier versions of this plugin (Keychain service `x-api`) are picked up automatically. X bills reads per resource from a prepaid balance, so the skills keep limits small and check `xcli balance` (your remaining API credit) before large reads. Writes are billed too: measured on 2026-12-13 (approximate, the balance moves in whole cents), a post with a link cost about $0.20, while a plain post, each part of a 2-part thread and a post with a video cost about $0.01 each, and six engage writes (a like, a repost and a mute, each undone) plus one user lookup about $0.07 in total. The link is the expensive part, and the skills say so before a post or thread that carries links; before a thread or a batch of writes they state the likely total and report the balance afterwards.
 
-Alternatively, set env vars in `~/.zshrc`: `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`.
+### `/whts` - Read your own WhatsApp chats on macOS, via whts
+
+> **Not affiliated with WhatsApp or Meta.** The plugin and the `whts` tool it uses are unofficial.
+
+One skill on top of [`whts`](https://github.com/omriariav/whts-cli), a read-only command-line reader for the WhatsApp Desktop database on your Mac. It checks access, finds the chat, reads a bounded date range and says what it read.
+
+```
+/whts what did the book club decide about the next meeting?
+```
+
+- **Only you start it.** Claude Code and Codex are both set not to start it on their own. This was tested in Claude Code only.
+- **What it may run:** it pre-approves `whts doctor`, `chats`, `messages` and `search`, and not `export-media`, which writes files.
+- **Privacy:** what the agent reads goes to your AI provider, stays in the session transcript, and can be stored by plugins that record tool output, such as a memory plugin. Switch those off for sessions that read your chats.
+
+**Requirements:** macOS, WhatsApp Desktop, Full Disk Access for your terminal app, and `go install github.com/omriariav/whts-cli/cmd/whts@latest`.
+
+`plugins/whts` is a copy made from each [`whts-cli`](https://github.com/omriariav/whts-cli) release. Change it there, not here.
 
 ### `/skill-reviewer` - Skill Design Evaluation
 
@@ -322,6 +337,18 @@ Primes Claude with a peer-collaborator stance at SessionStart (based on Amanda A
 | `/coacher:rant <text>` | Vent raw frustration → Claude extracts the intent and acts on it |
 
 Requires `python3` (stdlib only). The hook degrades gracefully — if python3 is missing or the frame is empty, it exits cleanly with no failure.
+
+### `model-picker` - Right Model for Every Agent Launch
+
+Applies Anthropic's [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with/) guidance. A SessionStart hook injects the model/effort rules from `guide.md`; a PreToolUse hook checks every `Agent` (subagents and teammates) and `Workflow` launch for an explicit, task-appropriate `model`.
+
+| Entry point | Description |
+|-------------|-------------|
+| `/model-picker:model-picker <task>` | Per-request recommendation: model, effort, why, optional split |
+| `/model-picker:model-picker` | Load the rules manually (Codex, Grok, Cursor) |
+| `model-picker:scout` agent | Haiku read-only scout for search, logs, and test output |
+
+Set `MODEL_PICKER_MODE` in `settings.json` `env`: `advise` (default, note only), `enforce` (deny launches without a model), or `off`. Optionally delegate the choice to a decisions API (OpenAI, Google, TypeSafe Jev through a LiteLLM gateway, or any command) with `MODEL_PICKER_ROUTER`, and turn on a local-model tier with `MODEL_PICKER_LOCAL_HINT`. `MODEL_PICKER_STAMP=1` stamps each subagent result with the model that actually ran, and the bundled `ask_local` MCP tool runs tool-free text work on a local Ollama model. `/model-picker:report` shows launches, model mix, follow rate, spend by model, and the estimated saving from a local ledger (`MODEL_PICKER_VERBOSE=1` for live notes). See the [plugin README](plugins/model-picker/README.md). `MODEL_PICKER_INJECT=0` skips the session-start injection. Requires `python3`; hooks exit silently without it.
 
 ## Other Commands
 

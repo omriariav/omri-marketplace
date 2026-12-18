@@ -230,7 +230,10 @@ def command(task, tiers, cfg):
     data = json.loads(out)
     if data.get("tier") not in tiers:
         raise ValueError(f"command returned tier {data.get('tier')!r}")
-    return _result(data["tier"], _confidence(data, data["tier"]), data.get("effort"), "command")
+    res = _result(data["tier"], _confidence(data, data["tier"]), data.get("effort"), "command")
+    if data.get("budget_applied") is True and cfg.get("_budget"):
+        res["budget_applied"] = True  # the router says it already weighed the spend it was sent
+    return res
 
 
 ROUTERS = {"openai-decisions": openai_decisions, "google-decisions": google_decisions, "command": command}

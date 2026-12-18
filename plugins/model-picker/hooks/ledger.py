@@ -634,6 +634,7 @@ def report(cfg, period="7d", now=None):
         "budget_would": sum(1 for d in would if d["budget"].get("mode") != "enforce"),
         "budget_stepped": sum(1 for d in would if d["budget"].get("mode") == "enforce"),
         "budget_kept": sum(1 for d in near if d["budget"].get("kept_by")),
+        "budget_router": sum(1 for d in near if d["budget"].get("router_applied")),
         "budget_steps": _count(d["budget"]["would"] for d in would if d["budget"].get("mode") != "enforce"),
         "budget_steps_enforced": _count(d["budget"]["would"] for d in would if d["budget"].get("mode") == "enforce"),
     }
@@ -717,6 +718,8 @@ def _budget_line(r):
     out += ", ".join(parts) or "none stepped down"
     if r.get("budget_kept"):
         out += f"; {r['budget_kept']} kept by your rule or a model you asked for"
+    if r.get("budget_router"):
+        out += f"; {r['budget_router']} already weighed by the router"
     return out + "."
 
 

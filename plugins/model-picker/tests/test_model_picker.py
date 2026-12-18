@@ -2453,6 +2453,17 @@ def _stdin_after(extra):
 rb_on, sent_on = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1"})
 rb_off, sent_off = _stdin_after({})
 rb_none, sent_none = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1", "MODEL_PICKER_BUDGET_FILE": str(BUD / "none.json")})
+_flag = "cat >/dev/null; echo '{\"tier\": \"sonnet\", \"effort\": \"low\", \"confidence\": 0.9, \"budget_applied\": true}'"
+_noflag = "cat >/dev/null; echo '{\"tier\": \"sonnet\", \"effort\": \"medium\", \"confidence\": 0.9}'"
+_rcfg = lambda cmd, **x: {**spend(97, name="ra.json"), "MODEL_PICKER_ROUTER": "command",  # noqa: E731
+                          "MODEL_PICKER_ROUTER_CMD": cmd, "MODEL_PICKER_ROUTER_BUDGET": "1", **x}
+ra_sh = mp.decide({"description": "debug the crash"}, _rcfg(_flag), for_launch=True)
+ra_en = mp.decide({"description": "debug the crash"}, _rcfg(_flag, MODEL_PICKER_BUDGET_ENFORCE="1"), for_launch=True)
+rn_en = mp.decide({"description": "debug the crash"}, _rcfg(_noflag, MODEL_PICKER_BUDGET_ENFORCE="1"), for_launch=True)
+rx_off = mp.decide({"description": "debug the crash"}, _rcfg(_flag, MODEL_PICKER_ROUTER_BUDGET="0"), for_launch=True)
+_rr = fresh_state()
+ledger.append(_rr, {"kind": "decision", "outcome": "missing", "tool_use_id": "r1",
+                    "budget": {"level": "high", "mode": "shadow", "would": None, "router_applied": True}})
 results += [
     check("router budget: a command router gets the spend level when asked",
           sent_on and sent_on.get("budget") == {"level": "near", "pct": 0.85, "usd": 85.0, "cap": 100.0}
@@ -2483,6 +2494,20 @@ results += [
     check("router budget: a bad budget setting never skips the router call",
           sent_bad is not None and "budget" not in sent_bad and rb_bad["source"].startswith("command")),
     check("router budget: an HTTP decisions API never gets the spend", _cap and "_budget" not in _cap),
+    check("router budget: the task text ends with the spend line",
+          sent_on["task"].endswith("Today's AI spend: 85% of the daily soft cap ($85 of $100). "
+                                   "Prefer a cheaper model or lower effort where the task allows it.")),
+    check("router budget: budget_applied keeps the router's pick, in shadow and enforce",
+          ra_sh["budget"].get("router_applied") and ra_sh["budget"]["would"] is None
+          and (ra_en["tier"], ra_en["effort"]) == ("sonnet", "low") and "already weighed by the router" in ra_en["reason"]),
+    check("router budget: without the flag the step still runs", rn_en["effort"] == "low" and rn_en["tier"] == "sonnet"
+          and rn_en["source"].endswith("+ budget")),
+    check("router budget: the flag counts only when the spend was sent",
+          not rx_off["budget"].get("router_applied") and rx_off["budget"].get("wanted") == "sonnet/low"),
+    check("router budget: report counts router-weighed launches",
+          "1 already weighed by the router" in ledger.format_report(ledger.report(_rr, "7d"))),
+    check("router budget: no spend line when off or no signal",
+          "AI spend" not in sent_off["task"] and "AI spend" not in sent_none["task"] and "AI spend" not in sent_bad["task"]),
 ]
 
 print(f"\n{sum(results)}/{len(results)} passed")

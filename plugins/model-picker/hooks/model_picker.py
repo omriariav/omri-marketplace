@@ -583,6 +583,11 @@ def apply_budget(base, out, inp, cfg, ask=None):
     note = budget.summary(b)
     if b["level"] == "note" or out["tier"] == "local":
         return {**out, "budget": info, "reason": f"{out['reason']}; {note}"} if enforce else {**out, "budget": info}
+    if base.get("budget_applied"):
+        # The router weighed the spend itself: its pick is the spend-aware pick. Stepping it again would lower it twice.
+        info.update(wanted=None, would=None, kept_by=None, router_applied=True, enforced=False)
+        return {**out, "budget": info, "reason": f"{out['reason']}; {note}, already weighed by the router"} if enforce \
+            else {**out, "budget": info}
     tier, effort = _budget_target(base["tier"], base.get("effort"), b["level"], cfg)
     wanted = {**base, "tier": tier, "effort": effort}
     floored = fit_to_available(apply_floors(wanted, inp, cfg), cfg)
@@ -731,9 +736,12 @@ def _decide_answer(res, fallback, cfg, track, started=None):
         fallback["source"] = f"heuristic (router {res['source']} unsure: {res['confidence']:.2f})"
     else:
         fallback.pop("router_fallback", None)
-        return {"tier": res["tier"], "effort": res["effort"], "reason": routers.TIER_CRITERIA[res["tier"]],
-                "source": f"{res['source']} ({res['confidence']:.2f})", "confidence": res["confidence"],
-                "router_ms": fallback["router_ms"], "unsure": False}
+        out = {"tier": res["tier"], "effort": res["effort"], "reason": routers.TIER_CRITERIA[res["tier"]],
+               "source": f"{res['source']} ({res['confidence']:.2f})", "confidence": res["confidence"],
+               "router_ms": fallback["router_ms"], "unsure": False}
+        if res.get("budget_applied"):
+            out["budget_applied"] = True
+        return out
     return fallback
 
 
@@ -782,9 +790,19 @@ def _route(router, name, inp, cfg, local):
                 raise key
             rcfg["_api_key"] = key
         tiers = [t for t in available_tiers(cfg) if local or t != "local"]
-        return router(task_text(inp, cfg), tiers, rcfg)
+        task = task_text(inp, cfg)
+        if rcfg.get("_budget"):
+            task += "\n\n" + budget_task_line(rcfg["_budget"])
+        return router(task, tiers, rcfg)
     except Exception as exc:  # router trouble never blocks a launch
         return exc
+
+
+def budget_task_line(b):
+    """The line a command router reads at the end of the task text (MODEL_PICKER_ROUTER_BUDGET=1)."""
+    pct = int(round(b["pct"] * 100, 6))
+    return (f"Today's AI spend: {pct}% of the daily soft cap ({budget.money(b['usd'])} of {budget.money(b['cap'])}). "
+            "Prefer a cheaper model or lower effort where the task allows it.")
 
 
 # --- router pause: stop waiting on a router that is down (e.g. a gateway behind a VPN that is off) ----------

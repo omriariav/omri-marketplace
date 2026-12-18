@@ -216,13 +216,17 @@ def run_shell(cmd, timeout, stdin=None, keep_stderr=False):
 
 
 def command(task, tiers, cfg):
-    """Any executable: JSON {task, tiers, efforts} on stdin -> JSON {tier, effort, confidence} on stdout.
+    """Any executable: JSON {task, tiers, efforts[, budget]} on stdin -> JSON {tier, effort, confidence} on stdout.
     Use it for providers without a built-in adapter, or to keep private gateway logic out of the plugin."""
     cmd = cfg.get("MODEL_PICKER_ROUTER_CMD")
     if not cmd:
         raise ValueError("MODEL_PICKER_ROUTER_CMD is not set")
-    out = run_shell(cmd, cfg["_timeout"], json.dumps({"task": task, "tiers": tiers, "efforts": EFFORTS}),
-                    keep_stderr=True)
+    req = {"task": task, "tiers": tiers, "efforts": EFFORTS}
+    if cfg.get("_budget"):
+        # Information only (MODEL_PICKER_ROUTER_BUDGET=1): model-picker applies its own spend step to the answer,
+        # so a router that also lowers its pick for spend steps the pick down twice.
+        req["budget"] = cfg["_budget"]
+    out = run_shell(cmd, cfg["_timeout"], json.dumps(req), keep_stderr=True)
     data = json.loads(out)
     if data.get("tier") not in tiers:
         raise ValueError(f"command returned tier {data.get('tier')!r}")

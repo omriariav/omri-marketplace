@@ -50,6 +50,8 @@ keys at $MODEL_PICKER_CONFIG (default ~/.config/model-picker/config.json):
   MODEL_PICKER_BUDGET_ENFORCE    0 (default) | 1   0 = shadow: record what the spend levels would change, change
                                  nothing; 1 = step recommendations down near the cap (floors and asks still win)
   MODEL_PICKER_BUDGET_MAX_AGE    minutes (default 15): an older spend file is no signal
+  MODEL_PICKER_ROUTER_BUDGET     0 (default) | 1   also send the spend level to a `command` router, as information
+                                 only (model-picker still applies its own step to the answer)
 
 Also: model_picker.py report [today|24h|7d|30d|all] [--json] [--html [--out PATH] [--open]]
       model_picker.py router [PROFILE]   list router profiles (MODEL_PICKER_ROUTER_PROFILES), or switch to one
@@ -770,6 +772,10 @@ def _route(router, name, inp, cfg, local):
         rcfg["_timeout"] = min(_num(cfg, "MODEL_PICKER_ROUTER_TIMEOUT", 3), ROUTER_DEADLINE * 0.9)  # finish before the join gives up
         rcfg["_headers"] = _json_obj(cfg.get("MODEL_PICKER_ROUTER_HEADERS"))
         rcfg["_metadata"] = _json_obj(cfg.get("MODEL_PICKER_ROUTER_METADATA"))
+        if name == "command" and _enabled(cfg, "MODEL_PICKER_ROUTER_BUDGET", default=False):
+            b = budget.read(cfg)  # command routers only: the spend never goes to an HTTP decisions API
+            if b:
+                rcfg["_budget"] = {k: b[k] for k in ("level", "pct", "usd", "cap")}
         if name != "command":
             key = cfg["_key"] if "_key" in cfg else _key_or_error(name, cfg)
             if isinstance(key, Exception):

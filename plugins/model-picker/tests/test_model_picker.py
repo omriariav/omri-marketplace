@@ -2438,5 +2438,30 @@ results += [
     check("budget html: no line below 80%", "Spend cap" not in ledger.format_html(ledger.report(_rs3, "7d"))),
 ]
 
+# --- v0.9.2 spend for a command router (MODEL_PICKER_ROUTER_BUDGET) -------------
+_seen = BUD / "router-stdin.json"
+_echo = f"cat > {_seen}; echo '{{\"tier\": \"sonnet\", \"confidence\": 0.9}}'"
+
+
+def _stdin_after(extra):
+    _seen.unlink(missing_ok=True)
+    rec = mp.decide({"description": "debug the crash"}, {**spend(85, name="rb.json"), "MODEL_PICKER_ROUTER": "command",
+                                                         "MODEL_PICKER_ROUTER_CMD": _echo, **extra}, for_launch=True)
+    return rec, (json.loads(_seen.read_text()) if _seen.exists() else None)
+
+
+rb_on, sent_on = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1"})
+rb_off, sent_off = _stdin_after({})
+rb_none, sent_none = _stdin_after({"MODEL_PICKER_ROUTER_BUDGET": "1", "MODEL_PICKER_BUDGET_FILE": str(BUD / "none.json")})
+results += [
+    check("router budget: a command router gets the spend level when asked",
+          sent_on and sent_on.get("budget") == {"level": "near", "pct": 0.85, "usd": 85.0, "cap": 100.0}
+          and rb_on["source"].startswith("command")),
+    check("router budget: off by default", sent_off and "budget" not in sent_off),
+    check("router budget: no signal, no key", sent_none and "budget" not in sent_none),
+    check("router budget: the answer still gets model-picker's own step record",
+          rb_on["budget"]["would"] == "sonnet/medium -> sonnet/low"),
+]
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

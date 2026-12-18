@@ -15,6 +15,8 @@ The cap itself always comes from the file; model-picker holds no copy of it.
 
 import json
 import math
+import os
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -56,6 +58,8 @@ def read(cfg, now=None):
         return None
     try:
         p = Path(str(path)).expanduser()
+        if not stat.S_ISREG(os.stat(p).st_mode):
+            return None  # a FIFO or device could block the hook until its timeout
         with p.open("rb") as fh:
             raw = fh.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
@@ -79,9 +83,11 @@ def read(cfg, now=None):
     if updated is None:
         return None
     try:
-        max_age = float(cfg.get("MODEL_PICKER_BUDGET_MAX_AGE") or DEFAULT_MAX_AGE_MIN)
+        max_age = float(cfg.get("MODEL_PICKER_BUDGET_MAX_AGE"))
     except (TypeError, ValueError):
         max_age = DEFAULT_MAX_AGE_MIN
+    if not math.isfinite(max_age) or max_age <= 0:
+        max_age = DEFAULT_MAX_AGE_MIN  # nan/inf would switch the stale check off; 0 would switch the signal off
     age = (now - updated).total_seconds()
     if age > max_age * 60 or age < -FUTURE_SLACK_S:
         return None
@@ -95,5 +101,5 @@ def money(value):
 
 
 def summary(b):
-    """'spend ~$250 of $300 cap (83%)'."""
-    return f"spend ~{money(b['usd'])} of {money(b['cap'])} cap ({b['pct'] * 100:.0f}%)"
+    """'spend ~$85 of $100 cap (85%)'. The percent rounds down, so 99.6% never reads as 100% (not yet over)."""
+    return f"spend ~{money(b['usd'])} of {money(b['cap'])} cap ({math.floor(b['pct'] * 100)}%)"

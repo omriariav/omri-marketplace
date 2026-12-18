@@ -63,7 +63,7 @@ Set as environment variables (for example in `settings.json` → `env`), or as t
 | `MODEL_PICKER_FLOORS` | JSON `{"pattern": "tier"}` or `{"pattern": "tier/effort"}`: your own minimum model (and effort) per kind of task, e.g. `{"review": "opus/high"}`. A stronger model meets it at any effort; an unavailable floor model is replaced by the nearest available one. A launch below it is reminded of the rule; an omitted effort counts as below an effort floor. Matched against the launch description and agent type (first 300 characters); a plain word matches at a word start, anything else is a regex and runs as written. Never lowers a recommendation. A launch on the floored tier counts as followed, and its saving is listed under your rule, not credited to model-picker | unset |
 | `MODEL_PICKER_BUDGET_FILE` | Path to a local JSON file with today's spend and a soft daily cap (see [Daily spend cap](#daily-spend-cap)). Unset: no spend signal | unset |
 | `MODEL_PICKER_BUDGET_ENFORCE` | `0`: shadow, record what the spend levels would change and change nothing. `1`: step recommendations down near the cap | `0` |
-| `MODEL_PICKER_BUDGET_MAX_AGE` | Minutes: a spend file older than this gives no signal | `15` |
+| `MODEL_PICKER_BUDGET_MAX_AGE` | Minutes: a spend file older than this gives no signal (a value that is not a positive number means the default) | `15` |
 | `MODEL_PICKER_PROMPT_ROUTE` | Shows the decisions API's raw pick for a prompt (`model-picker: gpt-6-luna → sonnet/high (0.96, 521 ms)`). You see it, Claude doesn't. `1`: only at natural breaks, where switching the session model is cheap: a session's first prompt, the first after `/compact` or a resume, and the first after `MODEL_PICKER_PROMPT_ROUTE_IDLE` minutes without a prompt. Other prompts aren't sent. A break stays open until the router replies, so after a short reply, a slash command or a router failure it carries over to the next eligible prompt; if the router can't be used, one `gpt-6-luna unavailable (…)` line says so per break, not on every prompt. If the state dir isn't writable, every prompt is routed. `always`: every prompt. Needs a router; only the prompt's first 200 characters are sent, whatever `MODEL_PICKER_ROUTER_INPUT` says. Skips slash commands, agent notifications and replies under three words | `0` |
 | `MODEL_PICKER_PROMPT_ROUTE_IDLE` | Minutes without a prompt (agent notifications and slash commands count as prompts) after which the next one counts as a natural break (the prompt cache has gone cold). `0` turns the idle break off | `60` |
 
@@ -74,7 +74,7 @@ API keys are read from the environment or `API_KEY_CMD`, never from the config f
 model-picker can weigh today's AI spend against a soft daily cap. It does not compute spend: another tool writes a small JSON file, and `MODEL_PICKER_BUDGET_FILE` points to it. model-picker only reads it, and takes the cap from the file.
 
 ```json
-{"v": 1, "day": "2026-12-18", "tz": "Europe/London", "usd": 212.4, "cap": 300.0, "over": false, "updated": "2026-12-18T13:24:19Z"}
+{"v": 1, "day": "2026-12-18", "tz": "UTC", "usd": 72.4, "cap": 100.0, "over": false, "updated": "2026-12-18T13:24:19Z"}
 ```
 
 A missing or unreadable file, another schema, a `day` that is not today in the file's `tz`, or an `updated` older than `MODEL_PICKER_BUDGET_MAX_AGE` minutes gives no signal: nothing changes.
@@ -85,14 +85,14 @@ The step is deterministic and runs in code after the decisions API (or the heuri
 |---|---|
 | 50% of the cap | a note in the reason |
 | 80% | effort one level down (never below `low`) |
-| 95%, and over the cap | also one model down: Fable to Opus, Opus to Sonnet; never down to Haiku |
+| 95%, and over the cap | also one model down: Fable to Opus, Opus to Sonnet; never down to Haiku, and never two levels at once (when the next model down is not available, only effort steps) |
 
-Your `MODEL_PICKER_FLOORS` rules run again on the stepped pick, so they always win; the reason then says "budget wanted X, your rule kept Y". A model you name in the prompt also wins. An explicit launch above the spend-aware pick gets one line of advice; nothing is ever denied for spend.
+Your `MODEL_PICKER_FLOORS` rules run again on the stepped pick, so they always win; the reason then says "budget wanted X, your rule kept Y". A model or effort you name in the prompt (see [You asked for it](#you-asked-for-it)) is a minimum in the same way: "use opus" keeps Opus, but "use haiku" does not stop a step from Opus to Sonnet. Asks are noticed only while `MODEL_PICKER_ASK` and `MODEL_PICKER_LOG` are on; with either off, only floors can keep a pick. An explicit launch above the spend-aware pick (at 95% or more, with enforcement on) gets one line of advice; nothing is ever denied for spend.
 
 **Shadow first.** With `MODEL_PICKER_BUDGET_ENFORCE=0` (the default) recommendations do not change. Each launch's ledger entry records the spend level and what the step would have done, and `/model-picker:report` sums it up:
 
 ```markdown
-- Spend cap (shadow): 7 launch(es) checked at 80%+ of the daily cap; budget would step 3 down (opus/medium -> sonnet/low ×2, opus/high -> opus/medium ×1); 1 kept by your rule or a model you asked for.
+- Spend cap: 7 launch(es) checked at 80%+ of the daily cap; 3 would step down in shadow mode (opus/medium -> sonnet/low ×2, opus/high -> opus/medium ×1); 1 kept by your rule or a model you asked for.
 ```
 
 The prompt line warns on every prompt while spend is over the cap, and once per session (per day) when spend first reaches 80% and 95%, in shadow mode too.

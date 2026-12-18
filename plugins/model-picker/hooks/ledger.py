@@ -631,8 +631,8 @@ def report(cfg, period="7d", now=None):
                                and RANK[r["rec_tier"]] < RANK[r["session_tier"]]),
         "prompt_tiers": _count(r.get("rec_tier") for r in prompts),
         "budget_near": len(near),
-        "budget_would": len(would),
-        "budget_enforced": sum(1 for d in would if d["budget"].get("enforced")),
+        "budget_would": sum(1 for d in would if d["budget"].get("mode") != "enforce"),
+        "budget_stepped": sum(1 for d in would if d["budget"].get("mode") == "enforce"),
         "budget_kept": sum(1 for d in near if d["budget"].get("kept_by")),
         "budget_steps": _count(d["budget"]["would"] for d in would),
     }
@@ -702,13 +702,16 @@ def _prompts_line(r):
 
 
 def _budget_line(r):
-    """'Spend cap (shadow): 7 launches at 80%+ of the cap; budget would step 3 down (opus/high -> sonnet/medium ×2,
-    ...); 1 kept by your rule or ask.'"""
+    """'Spend cap: 7 launch(es) checked at 80%+ of the daily cap; 3 would step down in shadow mode
+    (opus/high -> sonnet/medium ×2, ...); 1 kept by your rule or a model you asked for.'"""
     steps = ", ".join(f"{k} ×{v}" for k, v in sorted(r["budget_steps"].items(), key=lambda kv: -kv[1]))
-    mode = "stepped down" if r.get("budget_enforced") else "budget would step"
-    label = "Spend cap" + ("" if r.get("budget_enforced") else " (shadow)")
-    out = f"{label}: {r['budget_near']} launch(es) checked at 80%+ of the daily cap; "
-    out += f"{mode} {r['budget_would']} down" + (f" ({steps})" if steps else "")
+    parts = []
+    if r.get("budget_would"):
+        parts.append(f"{r['budget_would']} would step down in shadow mode")
+    if r.get("budget_stepped"):
+        parts.append(f"{r['budget_stepped']} stepped down")
+    out = f"Spend cap: {r['budget_near']} launch(es) checked at 80%+ of the daily cap; "
+    out += (", ".join(parts) or "none stepped down") + (f" ({steps})" if steps else "")
     if r.get("budget_kept"):
         out += f"; {r['budget_kept']} kept by your rule or a model you asked for"
     return out + "."

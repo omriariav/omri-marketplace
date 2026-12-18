@@ -548,14 +548,14 @@ def decide(inp, cfg, use_router=True, for_launch=False, track=True, ask=None):
 
 def _budget_target(tier, effort, level, cfg):
     """(tier, effort) a spend level steps a pick to: near and up, effort one step down (never below low);
-    high and over, also one model down: fable to opus, opus to sonnet, never to haiku or local."""
+    high and over, also one model down: fable to opus, opus to sonnet, never to haiku or local. When the next
+    model down is not available here, the model step is skipped (never two levels at once)."""
     if budget.RANK[level] >= budget.RANK["near"] and effort in FLOOR_EFFORTS and FLOOR_EFFORTS.index(effort) > 0:
         effort = FLOOR_EFFORTS[FLOOR_EFFORTS.index(effort) - 1]
     if budget.RANK[level] >= budget.RANK["high"] and tier in ("opus", "fable"):
-        tiers = available_tiers(cfg)
-        lower = [t for t in CLAUDE_TIERS[1:CLAUDE_TIERS.index(tier)] if t in tiers]
-        if lower:
-            tier = lower[-1]
+        below = CLAUDE_TIERS[CLAUDE_TIERS.index(tier) - 1]  # one capability level; skipped when not available
+        if below in available_tiers(cfg):
+            tier = below
     return tier, effort
 
 
@@ -583,12 +583,13 @@ def apply_budget(base, out, inp, cfg, ask=None):
         return {**out, "budget": info, "reason": f"{out['reason']}; {note}"} if enforce else {**out, "budget": info}
     tier, effort = _budget_target(base["tier"], base.get("effort"), b["level"], cfg)
     wanted = {**base, "tier": tier, "effort": effort}
-    final = fit_to_available(apply_floors(wanted, inp, cfg), cfg)
+    floored = fit_to_available(apply_floors(wanted, inp, cfg), cfg)
+    final = _ask_floor(floored, ask, cfg)
     kept_by = None
-    if ask and (ask.get("tier") or ask.get("effort")):
-        kept_by, final = f"you asked for {ask_text(ask)}", out
-    elif _pick(final) != _pick(wanted):
-        rules = final.get("floor_rules") or []
+    if _pick(final) != _pick(floored):
+        kept_by = f"you asked for {ask_text(ask)}"
+    elif _pick(floored) != _pick(wanted):
+        rules = floored.get("floor_rules") or []
         kept_by = "your rule " + ", ".join(f'"{r}"' for r in rules) if rules else "your rule"
     changed = _pick(final) != _pick(out)
     info.update(wanted=_pick(wanted), would=f"{_pick(out)} -> {_pick(final)}" if changed else None,
@@ -601,8 +602,26 @@ def apply_budget(base, out, inp, cfg, ask=None):
         reason += f", stepped down from {_pick(out)}"
     if info["kept_by"]:
         reason += f"; budget wanted {info['wanted']}, {info['kept_by']} kept {_pick(final)}"
-    src = f"{out['source']} + budget" if changed else out["source"]
-    return {**final, "budget": info, "reason": reason, "source": src}
+    # Only the model and effort change. Floor bookkeeping (floor, floored_from, unsure) stays as the floors set
+    # it on `out`, so turning enforcement on never moves report credit by itself.
+    res = {**out, "budget": info, "reason": reason}
+    if changed:
+        res.update(tier=final["tier"], effort=final["effort"], source=f"{out['source']} + budget")
+    return res
+
+
+def _ask_floor(rec, ask, cfg):
+    """A model or effort the user named in the prompt acts as a minimum on a stepped pick: the step still
+    applies where it does not conflict with the ask (an ask for a cheaper model never blocks it)."""
+    if not ask:
+        return rec
+    tier, effort = rec["tier"], rec.get("effort")
+    want = ask.get("tier")
+    if want in CLAUDE_TIERS and tier in CLAUDE_TIERS and CLAUDE_TIERS.index(want) > CLAUDE_TIERS.index(tier):
+        tier = want if want in available_tiers(cfg) else tier
+    if ask.get("effort") in FLOOR_EFFORTS and _effort_rank(ask["effort"]) > _effort_rank(effort):
+        effort = ask["effort"]
+    return {**rec, "tier": tier, "effort": effort}
 
 
 def _decide(inp, cfg, use_router=True, allow_local=True, track=True):
@@ -1283,8 +1302,8 @@ def handle_agent(payload, mode, cfg):
                          "Use at least that for similar launches.", system=note)
         elif _budget_conflict(rec, chosen):
             # Advice only, never a deny: the cap is a soft indication.
-            emit(context=f"model-picker: {budget.summary(rec['budget'])}; this `{label}` launch is on {chosen}, the "
-                         f"spend-aware pick is {describe(rec, cfg)}. Use that unless the task needs {chosen}.",
+            emit(context=f"model-picker: this `{label}` launch is on {chosen}; the spend-aware pick is "
+                         f"{describe(rec, cfg)}. Use that unless the task needs {chosen}.",
                  system=note)
         elif chosen and not rec.get("unsure") and abs(TIERS.index(chosen) - TIERS.index(rec["tier"])) >= 2 and not (
                 rec.get("router_fallback") and TIERS.index(rec["tier"]) < TIERS.index(chosen)):

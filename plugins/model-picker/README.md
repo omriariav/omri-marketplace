@@ -89,7 +89,7 @@ The step is deterministic and runs in code after the decisions API (or the heuri
 
 Your `MODEL_PICKER_FLOORS` rules run again on the stepped pick, so they always win; the reason then says "budget wanted X, your rule kept Y". A model or effort you name in the prompt (see [You asked for it](#you-asked-for-it)) is a minimum in the same way: "use opus" keeps Opus, but "use haiku" does not stop a step from Opus to Sonnet. Asks are noticed only while `MODEL_PICKER_ASK` and `MODEL_PICKER_LOG` are on; with either off, only floors can keep a pick. An explicit launch above the spend-aware pick (at 95% or more, with enforcement on) gets one line of advice; nothing is ever denied for spend.
 
-**Shadow first.** With `MODEL_PICKER_BUDGET_ENFORCE=0` (the default) recommendations do not change. Each launch's ledger entry records the spend level and what the step would have done, and `/model-picker:report` sums it up:
+**Shadow first.** With `MODEL_PICKER_BUDGET_ENFORCE=0` (the default) recommendations do not change. Each launch's ledger entry records the spend level and what the step would have done, and `/model-picker:report` sums it up, in the text report and in the HTML page's Details:
 
 ```markdown
 - Spend cap: 7 launch(es) checked at 80%+ of the daily cap; 3 would step down in shadow mode (opus/medium -> sonnet/low ×2, opus/high -> opus/medium ×1); 1 kept by your rule or a model you asked for.

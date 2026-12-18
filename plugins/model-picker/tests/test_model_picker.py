@@ -2429,6 +2429,14 @@ results += [
     check("budget report: enforce with every step kept is not called shadow",
           "shadow" not in _txt2 and "none stepped down" in _txt2),
 ]
+_html = ledger.format_html(_rep)
+_rs3 = fresh_state()
+ledger.append(_rs3, {"kind": "decision", "outcome": "missing", "tool_use_id": "q", "budget": {"level": "ok", "mode": "shadow"}})
+results += [
+    check("budget html: the spend-cap line is in the details", "Spend cap: 5 launch(es)" in _html
+          and "opus/medium -&gt; sonnet/low ×2" in _html and "2 kept by your rule" in _html),
+    check("budget html: no line below 80%", "Spend cap" not in ledger.format_html(ledger.report(_rs3, "7d"))),
+]
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

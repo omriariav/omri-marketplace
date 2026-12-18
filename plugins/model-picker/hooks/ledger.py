@@ -583,6 +583,10 @@ def report(cfg, period="7d", now=None):
         row = by_attr.setdefault(a, {"agents": 0, "saving": 0.0})
         row["agents"] += 1
         row["saving"] += u.get("saving") or 0
+    # Spend vs cap (MODEL_PICKER_BUDGET_FILE): only launches checked at 80%+ of the cap can step down.
+    near = [d for d in checked if isinstance(d.get("budget"), dict)
+            and d["budget"].get("level") in ("near", "high", "over")]
+    would = [d for d in near if d["budget"].get("would")]
     tiers = {}
     for d in dec:
         if d.get("outcome") == "skipped":
@@ -626,6 +630,11 @@ def report(cfg, period="7d", now=None):
         "prompts_cheaper": sum(1 for r in prompts if r.get("session_tier") in RANK and r.get("rec_tier") in RANK
                                and RANK[r["rec_tier"]] < RANK[r["session_tier"]]),
         "prompt_tiers": _count(r.get("rec_tier") for r in prompts),
+        "budget_near": len(near),
+        "budget_would": len(would),
+        "budget_enforced": sum(1 for d in would if d["budget"].get("enforced")),
+        "budget_kept": sum(1 for d in near if d["budget"].get("kept_by")),
+        "budget_steps": _count(d["budget"]["would"] for d in would),
     }
 
 
@@ -692,6 +701,19 @@ def _prompts_line(r):
             "model than the session's")
 
 
+def _budget_line(r):
+    """'Spend cap (shadow): 7 launches at 80%+ of the cap; budget would step 3 down (opus/high -> sonnet/medium ×2,
+    ...); 1 kept by your rule or ask.'"""
+    steps = ", ".join(f"{k} ×{v}" for k, v in sorted(r["budget_steps"].items(), key=lambda kv: -kv[1]))
+    mode = "stepped down" if r.get("budget_enforced") else "budget would step"
+    label = "Spend cap" + ("" if r.get("budget_enforced") else " (shadow)")
+    out = f"{label}: {r['budget_near']} launch(es) checked at 80%+ of the daily cap; "
+    out += f"{mode} {r['budget_would']} down" + (f" ({steps})" if steps else "")
+    if r.get("budget_kept"):
+        out += f"; {r['budget_kept']} kept by your rule or a model you asked for"
+    return out + "."
+
+
 def format_report(r):
     """Render the report as Markdown that survives any renderer: a bold title, bullet lists (never bare
     lines, which Markdown joins into one paragraph), and blank lines around the table."""
@@ -743,6 +765,8 @@ def format_report(r):
         if r["local_agents"]:
             lines.append(f"- {r['local_agents']} subagent(s) ran on a local model, counted at $0.")
         lines += ["", "_Estimate: same tokens at list prices; a larger model may have used fewer tokens._"]
+    if r.get("budget_near"):
+        lines += ["", f"- {_budget_line(r)}"]
     if r.get("prompts_routed"):
         lines += ["", f"- {_prompts_line(r)}"]
     if r.get("local_calls"):

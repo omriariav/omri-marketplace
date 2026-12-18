@@ -45,6 +45,11 @@ keys at $MODEL_PICKER_CONFIG (default ~/.config/model-picker/config.json):
   MODEL_PICKER_ASK               1 (default) | 0   label launches that use the model the user named in the prompt
   MODEL_PICKER_ROUTER_PAUSE      minutes (default 10; 0 = never pause): after 3 router failures in a row
                                  (or one rejected request, e.g. HTTP 401), skip router calls for this long
+  MODEL_PICKER_BUDGET_FILE       path to a JSON file with today's spend and a soft daily cap (see budget.py);
+                                 unset (default) = no spend signal
+  MODEL_PICKER_BUDGET_ENFORCE    0 (default) | 1   0 = shadow: record what the spend levels would change, change
+                                 nothing; 1 = step recommendations down near the cap (floors and asks still win)
+  MODEL_PICKER_BUDGET_MAX_AGE    minutes (default 15): an older spend file is no signal
 
 Also: model_picker.py report [today|24h|7d|30d|all] [--json] [--html [--out PATH] [--open]]
       model_picker.py router [PROFILE]   list router profiles (MODEL_PICKER_ROUTER_PROFILES), or switch to one
@@ -65,6 +70,7 @@ import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import budget  # noqa: E402
 import ledger  # noqa: E402
 import profiles  # noqa: E402
 import routers  # noqa: E402
@@ -520,7 +526,7 @@ def apply_floors(rec, inp, cfg):
     return out
 
 
-def decide(inp, cfg, use_router=True, for_launch=False, track=True):
+def decide(inp, cfg, use_router=True, for_launch=False, track=True, ask=None):
     """Recommendation dict: tier, effort, reason, source, limited to the available tiers.
 
     for_launch: the call is an Agent/teammate launch that is already happening. `local` (call ask_local
@@ -529,11 +535,74 @@ def decide(inp, cfg, use_router=True, for_launch=False, track=True):
     offered where the choice is still open: the session rules and the /model-picker skill.
 
     track=False: honor a router pause but don't count this call toward one (its notice would have no reader).
+
+    ask: the model/effort the user named in this turn's prompt; it wins over a spend step-down.
     """
     rec = _decide(inp, cfg, use_router, allow_local=not for_launch, track=track)
     # Fit first, so a floor compares against a model that can actually run here.
-    out = fit_to_available(apply_floors(fit_to_available(guard_local(rec, inp, cfg), cfg), inp, cfg), cfg)
+    base = fit_to_available(guard_local(rec, inp, cfg), cfg)
+    out = fit_to_available(apply_floors(base, inp, cfg), cfg)
+    out = apply_budget(base, out, inp, cfg, ask)
     return _fit_shadow(out, inp, cfg)
+
+
+def _budget_target(tier, effort, level, cfg):
+    """(tier, effort) a spend level steps a pick to: near and up, effort one step down (never below low);
+    high and over, also one model down: fable to opus, opus to sonnet, never to haiku or local."""
+    if budget.RANK[level] >= budget.RANK["near"] and effort in FLOOR_EFFORTS and FLOOR_EFFORTS.index(effort) > 0:
+        effort = FLOOR_EFFORTS[FLOOR_EFFORTS.index(effort) - 1]
+    if budget.RANK[level] >= budget.RANK["high"] and tier in ("opus", "fable"):
+        tiers = available_tiers(cfg)
+        lower = [t for t in CLAUDE_TIERS[1:CLAUDE_TIERS.index(tier)] if t in tiers]
+        if lower:
+            tier = lower[-1]
+    return tier, effort
+
+
+def _pick(rec):
+    return f"{rec['tier']}/{rec.get('effort')}"
+
+
+def apply_budget(base, out, inp, cfg, ask=None):
+    """Weigh today's spend against the soft cap (MODEL_PICKER_BUDGET_FILE), deterministically, after the
+    router and the floors. base: the router/heuristic pick (fitted, before floors); out: the pick with floors.
+
+    The step is computed on base and the floors run again on the stepped pick, so a floor always wins; a
+    model the user named in the prompt wins too. Shadow (default): out is returned unchanged, with a
+    `budget` record of what would have changed. MODEL_PICKER_BUDGET_ENFORCE=1 applies the step."""
+    b = budget.read(cfg)
+    if not b:
+        return out
+    enforce = _enabled(cfg, "MODEL_PICKER_BUDGET_ENFORCE", default=False)
+    info = {k: b[k] for k in ("level", "usd", "cap", "pct")}
+    info["mode"] = "enforce" if enforce else "shadow"
+    if b["level"] == "ok":
+        return {**out, "budget": info}
+    note = budget.summary(b)
+    if b["level"] == "note" or out["tier"] == "local":
+        return {**out, "budget": info, "reason": f"{out['reason']}; {note}"} if enforce else {**out, "budget": info}
+    tier, effort = _budget_target(base["tier"], base.get("effort"), b["level"], cfg)
+    wanted = {**base, "tier": tier, "effort": effort}
+    final = fit_to_available(apply_floors(wanted, inp, cfg), cfg)
+    kept_by = None
+    if ask and (ask.get("tier") or ask.get("effort")):
+        kept_by, final = f"you asked for {ask_text(ask)}", out
+    elif _pick(final) != _pick(wanted):
+        rules = final.get("floor_rules") or []
+        kept_by = "your rule " + ", ".join(f'"{r}"' for r in rules) if rules else "your rule"
+    changed = _pick(final) != _pick(out)
+    info.update(wanted=_pick(wanted), would=f"{_pick(out)} -> {_pick(final)}" if changed else None,
+                kept_by=kept_by if _pick(wanted) != _pick(out) else None)
+    info["enforced"] = enforce and changed
+    if not enforce:
+        return {**out, "budget": info}
+    reason = f"{out['reason']}; {note}"
+    if changed:
+        reason += f", stepped down from {_pick(out)}"
+    if info["kept_by"]:
+        reason += f"; budget wanted {info['wanted']}, {info['kept_by']} kept {_pick(final)}"
+    src = f"{out['source']} + budget" if changed else out["source"]
+    return {**final, "budget": info, "reason": reason, "source": src}
 
 
 def _decide(inp, cfg, use_router=True, allow_local=True, track=True):
@@ -1119,6 +1188,8 @@ def log_decision(cfg, payload, inp, outcome, chosen=None, rec=None, session_mode
             entry["router_error"] = rec["router_error"]
         if rec.get("shadow"):
             entry["shadow"] = rec["shadow"]
+        if rec.get("budget"):
+            entry["budget"] = rec["budget"]
     ledger.append(cfg, entry)
 
 
@@ -1173,14 +1244,14 @@ def handle_agent(payload, mode, cfg):
     # asks the router to judge it too: ~0.7s per launch, but every launch gets a real verdict.
     chosen_unavailable = bool(model) and bool(tier_of(model)) and tier_of(model) not in available_tiers(cfg)
     # No router round trip for a launch that is about to be redirected anyway.
+    ask = current_ask(cfg, payload.get("session_id"))
     rec = decide(inp, cfg, use_router=not chosen_unavailable and (
-        not model or _enabled(cfg, "MODEL_PICKER_ROUTER_ON_EXPLICIT", default=False)), for_launch=True)
+        not model or _enabled(cfg, "MODEL_PICKER_ROUTER_ON_EXPLICIT", default=False)), for_launch=True, ask=ask)
     session_model = ledger.last_model(payload.get("transcript_path"))
     outcome = ("denied" if mode == "enforce" and (not model or chosen_unavailable)
                else "explicit" if model else "missing")
     # The user named a model in their prompt and this launch used it: their call, not a deviation from the
     # recommendation (an omitted effort doesn't count against it). Labels only: nothing here steers a launch.
-    ask = current_ask(cfg, payload.get("session_id"))
     launch_effort = inp.get("effort") if isinstance(inp.get("effort"), str) else None
     honored = bool(ask and ask["tier"]) and bool(model) and tier_of(model) == ask["tier"] and (
         not ask["effort"] or not launch_effort or launch_effort == ask["effort"])
@@ -1210,6 +1281,11 @@ def handle_agent(payload, mode, cfg):
             emit(context=f"model-picker: this `{label}` launch matches your MODEL_PICKER_FLOORS {named} (at least {below}); it was "
                          f"launched on {chosen}{f' at {launch_effort} effort' if launch_effort else ' with no effort set'}. "
                          "Use at least that for similar launches.", system=note)
+        elif _budget_conflict(rec, chosen):
+            # Advice only, never a deny: the cap is a soft indication.
+            emit(context=f"model-picker: {budget.summary(rec['budget'])}; this `{label}` launch is on {chosen}, the "
+                         f"spend-aware pick is {describe(rec, cfg)}. Use that unless the task needs {chosen}.",
+                 system=note)
         elif chosen and not rec.get("unsure") and abs(TIERS.index(chosen) - TIERS.index(rec["tier"])) >= 2 and not (
                 rec.get("router_fallback") and TIERS.index(rec["tier"]) < TIERS.index(chosen)):
             # The keyword rules standing in for a failed router are too weak to argue a launch down.
@@ -1226,6 +1302,14 @@ def handle_agent(payload, mode, cfg):
     else:
         emit(context=f"model-picker: `{label}` launched with no explicit model. "
                      f"Recommended: {describe(rec, cfg)}. Pass `model` explicitly on future launches.", system=note)
+
+
+def _budget_conflict(rec, chosen):
+    """An explicit launch above the model a spend step-down (in force, at 95%+ of the cap) recommends."""
+    b = rec.get("budget") or {}
+    return (bool(b.get("enforced")) and budget.RANK.get(b.get("level"), 0) >= budget.RANK["high"]
+            and chosen in CLAUDE_TIERS and rec["tier"] in CLAUDE_TIERS
+            and CLAUDE_TIERS.index(chosen) > CLAUDE_TIERS.index(rec["tier"]))
 
 
 def handle_subagent_stop(payload, cfg):
@@ -1430,6 +1514,40 @@ def _prompt_route_call(payload, cfg):
     return f"model-picker: {label} → {res['tier']}/{res.get('effort') or 'medium'} ({conf}{ms} ms)", "answered"
 
 
+def budget_prompt_line(cfg, session, now=None):
+    """(line for the user, context for Claude) about today's spend. Over the cap: every prompt. Near (80%) and
+    high (95%): once per session per day, when the level is first reached. Claude gets context only when the
+    step-down is in force (in shadow mode its picks are not meant to change)."""
+    b = budget.read(cfg)
+    if not b or budget.RANK[b["level"]] < budget.RANK["near"]:
+        return None, None
+    enforce = _enabled(cfg, "MODEL_PICKER_BUDGET_ENFORCE", default=False)
+    effect = ("delegations step down: effort one level" + (", opus/fable one model" if budget.RANK[b["level"]] >= budget.RANK["high"] else "")
+              if enforce else "shadow mode, picks unchanged; the ledger records what would change")
+    if b["level"] == "over":
+        line = f"model-picker: ⚠ AI {budget.summary(b)}: over the daily cap (indication only; {effect})"
+    else:
+        path = _session_file(cfg, "budget-shown", session) if session else None
+        day = b["day"]  # the spend file's own day, in its own time zone
+        seen = None
+        if path:
+            try:
+                seen = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                seen = None
+        if isinstance(seen, dict) and seen.get("day") == day and budget.RANK.get(seen.get("level"), 0) >= budget.RANK[b["level"]]:
+            return None, None
+        if path:
+            try:
+                _write_session_file(path, {"day": day, "level": b["level"]}, now or time.time())
+            except OSError:
+                pass
+        line = f"model-picker: AI {budget.summary(b)} ({effect})"
+    ctx = (f"model-picker: today's AI {budget.summary(b)}. Agent recommendations step down near the cap; your "
+           "own rules and a model the user names still win." if enforce else None)
+    return line, ctx
+
+
 def _human_prompt(payload):
     """The prompt if a person typed it: not a slash command, harness message (agent notification) or shell line."""
     prompt = str(payload.get("prompt") or "").strip()
@@ -1457,12 +1575,21 @@ def handle_prompt(payload, cfg):
             shown.append(line)
     except Exception:
         pass  # advisory only: never stand between the user and their turn
+    try:
+        if not str(payload.get("prompt") or "").lstrip().startswith("<task-notification"):
+            line, ctx = budget_prompt_line(cfg, payload.get("session_id"))
+            if line:
+                shown.append(line)
+            if ctx:
+                context = ctx
+    except Exception:
+        pass
     session = payload.get("session_id")
     if session and _enabled(cfg, "MODEL_PICKER_STAMP", default=False) and ledger.logging_enabled(cfg):
         lines = ledger.take_stamps(cfg, session)
         if lines:
             shown += lines
-            context = ("Background agents finished since your last turn. Their actual models, from the transcripts:\n"
+            context = ((context + "\n") if context else "") + ("Background agents finished since your last turn. Their actual models, from the transcripts:\n"
                        + "\n".join(lines) + "\nWhen you report what one of them produced, name its model.")
     if not shown:
         return

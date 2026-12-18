@@ -2221,5 +2221,144 @@ results += [
     check("profiles: the output names where the config and its backup were written", f"Saved to {real.resolve()}" in sw),
 ]
 
+# --- v0.9 spend vs daily cap (MODEL_PICKER_BUDGET_FILE) --------------------------
+import budget  # noqa: E402
+from datetime import datetime as _dt, timedelta as _td, timezone as _tz  # noqa: E402
+from zoneinfo import ZoneInfo as _Zone  # noqa: E402
+
+BUD = Path(tempfile.mkdtemp(prefix="model-picker-budget-"))
+_NOW = _dt.now(_tz.utc)
+_DAY = _NOW.astimezone(_Zone("Asia/Jerusalem")).date().isoformat()
+
+
+def spend(usd, cap=300.0, name="today.json", **over):
+    data = {"v": 1, "day": _DAY, "tz": "Asia/Jerusalem", "usd": usd, "cap": cap, "over": usd >= cap,
+            "updated": _NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "unpriced": [], "line": "x"}
+    data.update(over)
+    f = BUD / name
+    f.write_text(json.dumps(data))
+    return {"MODEL_PICKER_BUDGET_FILE": str(f), **fresh_state()}
+
+
+def level(cfg):
+    b = budget.read(cfg)
+    return b and b["level"]
+
+
+(BUD / "bad.json").write_text("{nope")
+results += [
+    check("budget: unset file = no signal", budget.read({}) is None),
+    check("budget: missing file = no signal", budget.read({"MODEL_PICKER_BUDGET_FILE": str(BUD / "none.json")}) is None),
+    check("budget: bad JSON = no signal", budget.read({"MODEL_PICKER_BUDGET_FILE": str(BUD / "bad.json")}) is None),
+    check("budget: other schema = no signal", level(spend(100, v=2)) is None),
+    check("budget: another day = no signal", level(spend(100, day="2001-01-01")) is None),
+    check("budget: stale (20 min) = no signal",
+          level(spend(100, updated=(_NOW - _td(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ"))) is None),
+    check("budget: MAX_AGE widens the window",
+          level({**spend(100, updated=(_NOW - _td(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")),
+                 "MODEL_PICKER_BUDGET_MAX_AGE": "30"}) == "ok"),
+    check("budget: updated far in the future = no signal",
+          level(spend(100, updated=(_NOW + _td(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))) is None),
+    check("budget: cap 0 = no signal", level(spend(10, cap=0)) is None),
+    check("budget: bool usd = no signal", level(spend(True)) is None),
+    check("budget: bad tz = no signal", level(spend(100, tz="Nowhere/City")) is None),
+    check("budget: 40% ok", level(spend(120)) == "ok"),
+    check("budget: 50% note", level(spend(150)) == "note"),
+    check("budget: 80% near", level(spend(240)) == "near"),
+    check("budget: 95% high", level(spend(285)) == "high"),
+    check("budget: 100% over", level(spend(300)) == "over"),
+    check("budget: over flag wins", level(spend(10, over=True)) == "over"),
+    check("budget: cap read from the file", budget.read(spend(100, cap=50))["level"] == "over"),
+]
+
+DBG = {"description": "debug the crash in the parser"}  # heuristic: opus/medium
+FIX = {"description": "fix the bug in the parser"}  # heuristic: sonnet/medium
+sh = mp.decide(DBG, spend(290))
+en = mp.decide(DBG, {**spend(290), "MODEL_PICKER_BUDGET_ENFORCE": "1"})
+near_en = mp.decide(DBG, {**spend(250), "MODEL_PICKER_BUDGET_ENFORCE": "1"})
+fix_en = mp.decide(FIX, {**spend(310), "MODEL_PICKER_BUDGET_ENFORCE": "1"})
+fl = mp.decide(DBG, {**spend(290), "MODEL_PICKER_BUDGET_ENFORCE": "1", "MODEL_PICKER_FLOORS": '{"debug": "opus/medium"}'})
+fl_sh = mp.decide(DBG, {**spend(290), "MODEL_PICKER_FLOORS": '{"debug": "opus"}'})
+asked = mp.decide(DBG, {**spend(290), "MODEL_PICKER_BUDGET_ENFORCE": "1"}, ask={"tier": "opus", "effort": None})
+note_en = mp.decide(DBG, {**spend(160), "MODEL_PICKER_BUDGET_ENFORCE": "1"})
+note_sh = mp.decide(DBG, spend(160))
+nofab = mp.decide({"description": "major refactor of the billing module"},
+                  {**spend(290), "MODEL_PICKER_BUDGET_ENFORCE": "1", "MODEL_PICKER_TIERS": "haiku,opus,fable"})
+results += [
+    check("budget shadow: recommendation unchanged", (sh["tier"], sh["effort"]) == ("opus", "medium")
+          and "spend" not in sh["reason"]),
+    check("budget shadow: records the would-step", sh["budget"]["would"] == "opus/medium -> sonnet/low"
+          and sh["budget"]["mode"] == "shadow" and not sh["budget"]["enforced"]),
+    check("budget enforce 95%: one model and one effort down", (en["tier"], en["effort"]) == ("sonnet", "low")
+          and "stepped down from opus/medium" in en["reason"] and en["source"].endswith("+ budget")),
+    check("budget enforce 80%: effort only", (near_en["tier"], near_en["effort"]) == ("opus", "low")),
+    check("budget enforce: never down to haiku", fix_en["tier"] == "sonnet" and fix_en["effort"] == "low"),
+    check("budget enforce: a floor wins and the conflict is named",
+          (fl["tier"], fl["effort"]) == ("opus", "medium") and 'your rule "debug" kept opus/medium' in fl["reason"]
+          and fl["budget"]["would"] is None),
+    check("budget shadow: floor conflict recorded", fl_sh["budget"]["kept_by"] == 'your rule "debug"'
+          and fl_sh["budget"]["would"] == "opus/medium -> opus/low"),
+    check("budget enforce: the user's ask wins", (asked["tier"], asked["effort"]) == ("opus", "medium")
+          and "you asked for opus" in asked["reason"]),
+    check("budget enforce 50%: note in the reason only", (note_en["tier"], note_en["effort"]) == ("opus", "medium")
+          and "spend ~$160 of $300 cap (53%)" in note_en["reason"]),
+    check("budget shadow 50%: nothing in the reason", "spend" not in note_sh["reason"]
+          and note_sh["budget"]["level"] == "note"),
+    check("budget: no step to an unavailable tier", nofab["tier"] in ("opus", "fable") and nofab["tier"] != "sonnet"),
+    check("budget: stale file leaves no trace", "budget" not in mp.decide(DBG, {"MODEL_PICKER_BUDGET_FILE": str(BUD / "none.json")})),
+]
+
+# Launch hook: explicit opus over the cap. Enforce: advice, never deny. Shadow: no budget line, ledger only.
+_e = spend(320)
+over_en = run(agent(description="debug the crash in the parser", prompt="p", model="opus"), "enforce",
+              {**_e, "MODEL_PICKER_BUDGET_ENFORCE": "1"})
+over_sh = run(agent(description="debug the crash in the parser", prompt="p", model="opus"), "enforce", _e)
+_ctx = lambda o: ((o or {}).get("hookSpecificOutput") or {}).get("additionalContext") or ""  # noqa: E731
+_dec = lambda o: ((o or {}).get("hookSpecificOutput") or {}).get("permissionDecision")  # noqa: E731
+_led = [r for r in ledger.read({"MODEL_PICKER_STATE_DIR": _e["MODEL_PICKER_STATE_DIR"]}) if r.get("kind") == "decision"]
+results += [
+    check("budget launch enforce: advice names the spend, no deny",
+          "spend ~$320 of $300 cap" in _ctx(over_en) and _dec(over_en) != "deny"),
+    check("budget launch shadow: no budget advice", "spend" not in _ctx(over_sh) and _dec(over_sh) != "deny"),
+    check("budget launch: ledger records the budget", any((r.get("budget") or {}).get("level") == "over" for r in _led)),
+]
+
+# Prompt line: over = every prompt; near = once per session per day; enforce adds context for Claude.
+_o = spend(330, name="o.json")
+_n = spend(250, name="n.json")
+_h = spend(290, name="h.json")
+_h["MODEL_PICKER_STATE_DIR"] = _n["MODEL_PICKER_STATE_DIR"]
+o1, o2 = mp.budget_prompt_line(_o, "s1"), mp.budget_prompt_line(_o, "s1")
+n1, n2 = mp.budget_prompt_line(_n, "s1"), mp.budget_prompt_line(_n, "s1")
+h1 = mp.budget_prompt_line(_h, "s1")
+n_other = mp.budget_prompt_line(_n, "s2")
+ok_line = mp.budget_prompt_line(spend(100, name="ok.json"), "s1")
+en_line = mp.budget_prompt_line({**spend(330, name="en.json"), "MODEL_PICKER_BUDGET_ENFORCE": "1"}, "s1")
+results += [
+    check("budget prompt: over warns on every prompt", o1[0] and o2[0] and "over the daily cap" in o2[0]
+          and "shadow mode" in o1[0] and o1[1] is None),
+    check("budget prompt: near shows once per session", n1[0] and "(83%)" in n1[0] and n2 == (None, None)),
+    check("budget prompt: reaching 95% shows once more", h1[0] and "(97%)" in h1[0]),
+    check("budget prompt: another session sees it too", bool(n_other[0])),
+    check("budget prompt: below 80% says nothing", ok_line == (None, None)),
+    check("budget prompt: enforce tells Claude", en_line[1] and "step down" in en_line[1]
+          and "delegations step down" in en_line[0]),
+]
+
+# Report
+_rs = fresh_state()
+for i, b in enumerate([{"level": "high", "would": "opus/medium -> sonnet/low"},
+                       {"level": "over", "would": "opus/medium -> sonnet/low"},
+                       {"level": "high", "would": None, "kept_by": 'your rule "review"'},
+                       {"level": "note"}]):
+    ledger.append(_rs, {"kind": "decision", "outcome": "missing", "tool_use_id": f"b{i}", "budget": b})
+_rep = ledger.report(_rs, "7d")
+_txt = ledger.format_report(_rep)
+results += [
+    check("budget report: counts", _rep["budget_near"] == 3 and _rep["budget_would"] == 2 and _rep["budget_kept"] == 1),
+    check("budget report: shadow line", "Spend cap (shadow): 3 launch(es)" in _txt
+          and "opus/medium -> sonnet/low ×2" in _txt and "1 kept by your rule" in _txt),
+]
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

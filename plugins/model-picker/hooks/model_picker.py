@@ -50,6 +50,9 @@ keys at $MODEL_PICKER_CONFIG (default ~/.config/model-picker/config.json):
   MODEL_PICKER_BUDGET_ENFORCE    0 (default) | 1   0 = shadow: record what the spend levels would change, change
                                  nothing; 1 = step recommendations down near the cap (floors and asks still win)
   MODEL_PICKER_BUDGET_MAX_AGE    minutes (default 15): an older spend file is no signal
+  MODEL_PICKER_ROUTER_BUDGET     0 (default) | 1   with MODEL_PICKER_BUDGET_ENFORCE=1, at 80%+ of the cap, a
+                                 `command` router gets today's spend (task text + stdin) and may weigh it; an answer
+                                 with "budget_applied": true is not stepped again
 
 Also: model_picker.py report [today|24h|7d|30d|all] [--json] [--html [--out PATH] [--open]]
       model_picker.py router [PROFILE]   list router profiles (MODEL_PICKER_ROUTER_PROFILES), or switch to one
@@ -581,6 +584,11 @@ def apply_budget(base, out, inp, cfg, ask=None):
     note = budget.summary(b)
     if b["level"] == "note" or out["tier"] == "local":
         return {**out, "budget": info, "reason": f"{out['reason']}; {note}"} if enforce else {**out, "budget": info}
+    if base.get("budget_applied"):
+        # The router weighed the spend itself: its pick is the spend-aware pick. Stepping it again would lower it twice.
+        info.update(wanted=None, would=None, kept_by=None, router_applied=True, enforced=False)
+        return {**out, "budget": info, "reason": f"{out['reason']}; {note}, already weighed by the router"} if enforce \
+            else {**out, "budget": info}
     tier, effort = _budget_target(base["tier"], base.get("effort"), b["level"], cfg)
     wanted = {**base, "tier": tier, "effort": effort}
     floored = fit_to_available(apply_floors(wanted, inp, cfg), cfg)
@@ -652,7 +660,8 @@ def _decide(inp, cfg, use_router=True, allow_local=True, track=True):
         cfg = {**cfg, "_key": _key_or_error(name, cfg)}  # run a key command once for both calls
         shadow = _start_shadow(name, inp, cfg, local)
     box = {}
-    worker = threading.Thread(target=lambda: box.update(res=_route(router, name, inp, cfg, local)), daemon=True)
+    worker = threading.Thread(target=lambda: box.update(res=_route(router, name, inp, cfg, local, spend=True)),
+                              daemon=True)
     worker.start()
     worker.join(max(0.0, ROUTER_DEADLINE - (time.monotonic() - started)))
     fallback["router_ms"] = int((time.monotonic() - started) * 1000)
@@ -729,9 +738,12 @@ def _decide_answer(res, fallback, cfg, track, started=None):
         fallback["source"] = f"heuristic (router {res['source']} unsure: {res['confidence']:.2f})"
     else:
         fallback.pop("router_fallback", None)
-        return {"tier": res["tier"], "effort": res["effort"], "reason": routers.TIER_CRITERIA[res["tier"]],
-                "source": f"{res['source']} ({res['confidence']:.2f})", "confidence": res["confidence"],
-                "router_ms": fallback["router_ms"], "unsure": False}
+        out = {"tier": res["tier"], "effort": res["effort"], "reason": routers.TIER_CRITERIA[res["tier"]],
+               "source": f"{res['source']} ({res['confidence']:.2f})", "confidence": res["confidence"],
+               "router_ms": fallback["router_ms"], "unsure": False}
+        if res.get("budget_applied"):
+            out["budget_applied"] = True
+        return out
     return fallback
 
 
@@ -763,22 +775,49 @@ def _key_or_error(name, cfg):
         return exc
 
 
-def _route(router, name, inp, cfg, local):
-    """Call the router; returns its result dict or the exception (never raises)."""
+def _route(router, name, inp, cfg, local, spend=False):
+    """Call the router; returns its result dict or the exception (never raises).
+    spend: this call picks for an agent launch, so a command router may weigh today's spend (see _router_spend)."""
     try:
         rcfg = dict(cfg)
         rcfg["_timeout"] = min(_num(cfg, "MODEL_PICKER_ROUTER_TIMEOUT", 3), ROUTER_DEADLINE * 0.9)  # finish before the join gives up
         rcfg["_headers"] = _json_obj(cfg.get("MODEL_PICKER_ROUTER_HEADERS"))
         rcfg["_metadata"] = _json_obj(cfg.get("MODEL_PICKER_ROUTER_METADATA"))
+        b = _router_spend(name, cfg) if spend else None
+        if b:
+            rcfg["_budget"] = b
         if name != "command":
             key = cfg["_key"] if "_key" in cfg else _key_or_error(name, cfg)
             if isinstance(key, Exception):
                 raise key
             rcfg["_api_key"] = key
         tiers = [t for t in available_tiers(cfg) if local or t != "local"]
-        return router(task_text(inp, cfg), tiers, rcfg)
+        task = task_text(inp, cfg)
+        if rcfg.get("_budget"):
+            task += "\n\n" + budget_task_line(rcfg["_budget"])
+        return router(task, tiers, rcfg)
     except Exception as exc:  # router trouble never blocks a launch
         return exc
+
+
+def _router_spend(name, cfg):
+    """The spend a command router may weigh, or None. Needs MODEL_PICKER_ROUTER_BUDGET=1 AND
+    MODEL_PICKER_BUDGET_ENFORCE=1: a router that weighs the spend changes picks live, so in shadow mode it gets
+    nothing. Only at 80%+ of the cap, where model-picker's own step starts. Never an HTTP decisions API."""
+    if name != "command" or not _enabled(cfg, "MODEL_PICKER_ROUTER_BUDGET", default=False) \
+            or not _enabled(cfg, "MODEL_PICKER_BUDGET_ENFORCE", default=False):
+        return None
+    b = budget.read(cfg)
+    if not b or budget.RANK[b["level"]] < budget.RANK["near"]:
+        return None
+    return {k: b[k] for k in ("level", "pct", "usd", "cap")}
+
+
+def budget_task_line(b):
+    """The line a command router reads at the end of the task text (MODEL_PICKER_ROUTER_BUDGET=1)."""
+    pct = int(round(b["pct"] * 100, 6))
+    return (f"Today's AI spend: {pct}% of the daily soft cap ({budget.money(b['usd'])} of {budget.money(b['cap'])}). "
+            "Prefer a cheaper model or lower effort where the task allows it.")
 
 
 # --- router pause: stop waiting on a router that is down (e.g. a gateway behind a VPN that is off) ----------

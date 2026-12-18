@@ -909,7 +909,7 @@ def format_html(r, generated=None):
     if r["local_agents"]:
         facts.append(f"{r['local_agents']} subagent(s) ran on a local model, counted at $0")
     if r.get("budget_near"):
-        facts.append(_budget_line(r))
+        facts.append(_budget_line(r).rstrip("."))  # the other Details items carry no period
     if r.get("prompts_routed"):
         facts.append(_prompts_line(r))
     if r.get("local_calls"):

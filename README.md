@@ -216,7 +216,7 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 
 **Setup (one-time):**
 ```bash
-go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or newer (v0.1.5 recommended; the OAuth 2.0 login needs it); check with `xcli version`
+go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or newer (v0.2.0 recommended: it adds the local post cache; the OAuth 2.0 login needs v0.1.5); check with `xcli version`
 xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
 xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```

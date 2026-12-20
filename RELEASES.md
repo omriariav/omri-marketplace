@@ -1,5 +1,11 @@
 # Releases
 
+## x v3.0.5 (2026-12-21)
+
+- **The skills know about the post cache in xcli v0.2.0.** `xcli read` now answers from a local cache when the post was fetched in the last 7 days, with no request and no charge: by `read` itself, or by a `bookmarks`, `timeline`, `mentions`, `likes` or `search` listing when the post is plain (no reply, quote, repost or media). `/x:read` explains the line that marks a cached copy, says when the numbers on it were fetched, and uses `--no-cache` only when fresh numbers matter. `xcli cache stats` is pre-approved in `/x:read`; `xcli cache clear` still asks.
+- **Cost notes use X's published prices.** The shared reference now gives the prices from X's pricing page ($0.005 per post, $0.010 per user, $0.001 for your own bookmarks, mentions and likes) and the rule that a resource is charged once per UTC day, next to the measured numbers.
+- **Setup recommends xcli v0.2.0.** The minimum stays v0.1.2, and the OAuth 2.0 login still needs v0.1.5.
+
 ## x v3.0.4 (2026-12-20)
 
 - **Setup asks for xcli v0.1.5 before an OAuth 2.0 login.** In v0.1.4 and older, `xcli auth login` opens the consent page on `api.x.com`, which answers HTTP 403 in the browser, so the login cannot complete. v0.1.5 opens it on `x.com`. `/x:setup` now says so and asks you to update first. The minimum for everything else stays v0.1.2.

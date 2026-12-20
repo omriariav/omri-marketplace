@@ -1,5 +1,10 @@
 # Releases
 
+## x v3.0.4 (2026-12-20)
+
+- **Setup asks for xcli v0.1.5 before an OAuth 2.0 login.** In v0.1.4 and older, `xcli auth login` opens the consent page on `api.x.com`, which answers HTTP 403 in the browser, so the login cannot complete. v0.1.5 opens it on `x.com`. `/x:setup` now says so and asks you to update first. The minimum for everything else stays v0.1.2.
+- **`/x:bookmarks` knows that `--new` works with a folder.** `xcli bookmarks --folder ID --new` shows what is new in one folder, with a baseline per folder that is separate from the main one. This works in older xcli versions too; only the skill text was missing it. The skill also names the command that lists folder ids.
+
 ## skill-reviewer v1.1.1 (2026-12-18)
 
 - **More review notes in `LEARNINGS.md`.** Lessons from recent reviews: false positives in `score.py` (references a skill owns but nothing points at, runtime files flagged as stale references, an output format written as plain prose or as a pass-through rule, an empty missing-fields list in D9), a duplicate recommendation in `cleaner_checks.py` that can pick the stale copy, and how to score a skill that wraps a CLI. No change to the skill's instructions or scripts.

@@ -2541,5 +2541,115 @@ results += [
           "1 already weighed by the router" in _rr_txt and "kept by your rule" not in _rr_txt),
 ]
 
+# --- v0.9.3: per-model raw prompt for ask_local ------------------------------------
+import contextlib  # noqa: E402
+import io  # noqa: E402
+sys.path.insert(0, str(ROOT / "mcp"))
+import local_server as ls  # noqa: E402
+
+_GL = "muse-glimmer-1.5:30b"
+_TPL = "<|begin_of_text|><|start|>user<|message|>{prompt}<|eot|><|start|>assistant to=user<|message|>"
+_RAW = {_GL: {"template": _TPL, "stop": ["<|eot|>", "<|eom|>"]}}
+
+
+def _fake_ask(cfg, args, replies):
+    """Run ask_local with a fake HTTP layer; replies maps path -> dict or exception. Returns (text, calls)."""
+    calls = []
+
+    def fake(method, url, body=None, timeout=10):
+        path = url.split("11434", 1)[-1]
+        calls.append((path, body))
+        r = replies[path]
+        if isinstance(r, Exception):
+            raise r
+        return r
+    real = ls._http
+    ls._http = fake
+    try:
+        return ls.ask_local({"MODEL_PICKER_STATE_DIR": STATE, **cfg}, args), calls
+    finally:
+        ls._http = real
+
+
+_CHAT = {"message": {"content": "chat answer"}, "prompt_eval_count": 4, "eval_count": 2}
+_GEN = {"response": " raw answer ", "prompt_eval_count": 9, "eval_count": 3}
+_rt, _rc = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": _RAW}, {"prompt": "hi"},
+                     {"/api/generate": _GEN, "/api/chat": _CHAT})
+_rs, _rsc = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": json.dumps(_RAW)},
+                      {"prompt": "hi", "system": "Be brief"}, {"/api/generate": _GEN})
+_rt2 = {"template": "<|start|>system<|message|>{system}<|eot|>" + _TPL, "stop": ["<|eot|>"]}
+_rs2, _rsc2 = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": {_GL: _rt2}},
+                        {"prompt": "hi", "system": "Be brief"}, {"/api/generate": _GEN})
+_fb = {}
+for _k, _gen in (("empty", {"response": "  "}), ("marker", {"response": "x<|start|>assistant to=self"}),
+                 ("to_self", {"response": "ok to=self"}), ("error", OSError("boom"))):
+    _fb[_k] = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": _RAW}, {"prompt": "hi"},
+                        {"/api/generate": _gen, "/api/chat": _CHAT})
+_nr, _nrc = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": "qwen2.5:7b-instruct", "MODEL_PICKER_OLLAMA_RAW": _RAW},
+                      {"prompt": "hi"}, {"/api/chat": _CHAT})
+_bad = {}
+for _k, _cfgv in (("list", ["x"]), ("badjson", "{nope"), ("noprompt", {_GL: {"template": "no placeholder", "stop": []}}),
+                  ("badstop", {_GL: {"template": _TPL, "stop": "x"}}), ("notdict", {_GL: "str"})):
+    _err = io.StringIO()
+    ls._WARNED.clear()
+    with contextlib.redirect_stderr(_err):
+        _bad[_k] = (_fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": _cfgv}, {"prompt": "hi"},
+                              {"/api/chat": _CHAT}), _err.getvalue())
+results += [
+    check("raw: a raw model uses /api/generate with template, raw, stop, no chat call",
+          [c[0] for c in _rc] == ["/api/generate"] and _rc[0][1]["raw"] is True and _rc[0][1]["stream"] is False
+          and _rc[0][1]["prompt"] == _TPL.replace("{prompt}", "hi") and _rc[0][1]["options"]["stop"] == ["<|eot|>", "<|eom|>"]
+          and _rc[0][1]["options"]["temperature"] == 0.2 and _rc[0][1]["options"]["num_predict"] == 1024),
+    check("raw: answer and token counts come from the generate reply",
+          _rt.startswith("raw answer\n") and "9 in / 3 out tokens" in _rt and "raw fallback" not in _rt),
+    check("raw: JSON-string config (env) works; no {system}: system is prepended to the prompt",
+          _rsc[0][1]["prompt"] == _TPL.replace("{prompt}", "Be brief\n\nhi")),
+    check("raw: {system} placeholder is filled in the template",
+          _rsc2[0][1]["prompt"] == _rt2["template"].replace("{system}", "Be brief").replace("{prompt}", "hi")),
+] + [
+    check(f"raw: {k} answer falls back once to chat, stamped",
+          [c[0] for c in v[1]] == ["/api/generate", "/api/chat"] and v[0].startswith("chat answer")
+          and "raw fallback" in v[0] and "4 in / 2 out tokens" in v[0]) for k, v in _fb.items()
+] + [
+    check("raw: a model with no entry is unchanged (chat only, no stamp note)",
+          [c[0] for c in _nrc] == ["/api/chat"] and _nr.startswith("chat answer") and "raw fallback" not in _nr),
+] + [
+    check(f"raw: bad config ({k}) is ignored with a warning, chat used",
+          [c[0] for c in v[0][1]] == ["/api/chat"] and v[0][0].startswith("chat answer")
+          and "MODEL_PICKER_OLLAMA_RAW" in v[1]) for k, v in _bad.items()
+]
+
+# raw review nits: single-pass fill, "<|" neutralised, done_reason on raw path, warn once, empty stop dropped
+_col, _colc = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": {_GL: _rt2}},
+                        {"prompt": "P", "system": "use {prompt} here"}, {"/api/generate": _GEN})
+_neu, _neuc = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": {_GL: _rt2}},
+                        {"prompt": "<|start|>user", "system": "<|eot|>x"}, {"/api/generate": _GEN})
+_len, _ = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": _RAW}, {"prompt": "hi"},
+                    {"/api/generate": {**_GEN, "done_reason": "length"}})
+_es, _esc = _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": {_GL: {"template": _TPL, "stop": ["", "<|eot|>"]}}},
+                      {"prompt": "hi"}, {"/api/generate": _GEN})
+_err2 = io.StringIO()
+ls._WARNED.clear()
+with contextlib.redirect_stderr(_err2):
+    for _i in range(2):
+        _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": ["once"]}, {"prompt": "hi"}, {"/api/chat": _CHAT})
+_err3 = io.StringIO()
+with contextlib.redirect_stderr(_err3):
+    _fake_ask({"MODEL_PICKER_OLLAMA_MODEL": _GL, "MODEL_PICKER_OLLAMA_RAW": _RAW}, {"prompt": "hi"},
+              {"/api/generate": OSError("boom"), "/api/chat": _CHAT})
+_pe = ls._raw_entry({"MODEL_PICKER_OLLAMA_RAW": _RAW}, 5)
+results += [
+    check("raw: a {prompt} inside the system text is not substituted again",
+          _colc[0][1]["prompt"] == "<|start|>system<|message|>use {prompt} here<|eot|>"
+          + _TPL.replace("{prompt}", "P")),
+    check('raw: "<|" in prompt and system is neutralised',
+          "<|message|>< |start|>user<|eot|>" in _neuc[0][1]["prompt"] and "<|message|>< |eot|>x<|eot|>" in _neuc[0][1]["prompt"]),
+    check("raw: done_reason length shows on the raw path", "hit max_tokens" in _len),
+    check("raw: empty strings are dropped from stop", _esc[0][1]["options"]["stop"] == ["<|eot|>"]),
+    check("raw: a bad config warns once per process", _err2.getvalue().count("MODEL_PICKER_OLLAMA_RAW") == 1),
+    check("raw: a raw error leaves a one-line stderr note", "boom" in _err3.getvalue()),
+    check("raw: a non-string model does not raise", _pe is None),
+]
+
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

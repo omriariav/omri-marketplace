@@ -76,6 +76,40 @@ def installed_models(cfg):
     return [m.get("name") for m in _http("GET", f"{_url(cfg)}/api/tags").get("models", []) if m.get("name")]
 
 
+RAW_MARKERS = ("<|start|>", "to=self")
+
+
+def _raw_entry(cfg, model):
+    """The raw-prompt entry for `model` from MODEL_PICKER_OLLAMA_RAW, or None. A bad shape warns and is ignored."""
+    raw = cfg.get("MODEL_PICKER_OLLAMA_RAW")
+    if raw in (None, "", {}):
+        return None
+    try:
+        if isinstance(raw, str):
+            raw = json.loads(raw)
+        if not isinstance(raw, dict):
+            raise ValueError("must be an object mapping model name to {template, stop}")
+        entry = raw.get(model)
+        if entry is None:
+            return None
+        stop = entry.get("stop", []) if isinstance(entry, dict) else None
+        if (not isinstance(entry, dict) or not isinstance(entry.get("template"), str) or not entry["template"]
+                or "{prompt}" not in entry["template"]
+                or not isinstance(stop, list) or not all(isinstance(x, str) for x in stop)):
+            raise ValueError(f"entry for {model!r} needs a string `template` with {{prompt}} and a list of string `stop`")
+        return {"template": entry["template"], "stop": stop}
+    except ValueError as exc:
+        print(f"model-picker: ignoring MODEL_PICKER_OLLAMA_RAW: {exc}", file=sys.stderr)
+        return None
+
+
+def _raw_prompt(entry, prompt, system):
+    template, system = entry["template"], (str(system) if system else "")
+    if "{system}" in template:
+        return template.replace("{system}", system).replace("{prompt}", prompt)
+    return template.replace("{prompt}", f"{system}\n\n{prompt}" if system else prompt)
+
+
 def ask_local(cfg, args):
     prompt = args.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
@@ -93,21 +127,35 @@ def ask_local(cfg, args):
     timeout = float(cfg.get("MODEL_PICKER_OLLAMA_TIMEOUT") or 120)
     started = time.monotonic()
     record = {"kind": "local", "model": f"ollama:{model}"}
-    try:
-        data = _http("POST", f"{_url(cfg)}/api/chat", {
-            "model": model, "messages": messages, "stream": False,
-            "options": {"num_predict": max_tokens, "temperature": 0.2}}, timeout=timeout)
-    except Exception as exc:
-        ledger.append(cfg, {**record, "error": type(exc).__name__, "seconds": round(time.monotonic() - started, 2)})
-        raise
+    data, text, fallback = None, "", ""
+    entry = _raw_entry(cfg, model)
+    if entry:
+        try:
+            data = _http("POST", f"{_url(cfg)}/api/generate", {
+                "model": model, "prompt": _raw_prompt(entry, prompt, args.get("system")), "raw": True,
+                "stream": False, "options": {"num_predict": max_tokens, "temperature": 0.2, "stop": entry["stop"]}},
+                timeout=timeout)
+            text = str(data.get("response") or "").strip()
+        except Exception:
+            text = ""
+        if not text or any(m in text for m in RAW_MARKERS):
+            data, text, fallback = None, "", " · raw fallback"
+    if data is None:
+        try:
+            data = _http("POST", f"{_url(cfg)}/api/chat", {
+                "model": model, "messages": messages, "stream": False,
+                "options": {"num_predict": max_tokens, "temperature": 0.2}}, timeout=timeout)
+        except Exception as exc:
+            ledger.append(cfg, {**record, "error": type(exc).__name__, "seconds": round(time.monotonic() - started, 2)})
+            raise
+        text = ((data.get("message") or {}).get("content") or "").strip()
     seconds = round(time.monotonic() - started, 2)
-    text = ((data.get("message") or {}).get("content") or "").strip()
     tin, tout = int(data.get("prompt_eval_count") or 0), int(data.get("eval_count") or 0)
     haiku = ledger.message_cost({"input": tin, "output": tout, "cache_read": 0, "cache_write": 0,
                                  "cache_write_1h": 0}, "haiku", ledger.price_table(cfg)) or 0.0
     ledger.append(cfg, {**record, "input": tin, "output": tout, "seconds": seconds, "haiku_equiv": round(haiku, 6),
                         "truncated": data.get("done_reason") == "length"})
-    note = " · hit max_tokens" if data.get("done_reason") == "length" else ""
+    note = (" · hit max_tokens" if data.get("done_reason") == "length" else "") + fallback
     return f"{text}\n\n[model-picker] answered by ollama:{model} · {tin} in / {tout} out tokens · $0 · {seconds}s{note}"
 
 

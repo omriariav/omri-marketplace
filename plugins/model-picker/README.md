@@ -58,6 +58,7 @@ Set as environment variables (for example in `settings.json` → `env`), or as t
 | `MODEL_PICKER_OLLAMA_MODEL` | Ollama model for `ask_local`; also turns on the `local` tier | unset |
 | `MODEL_PICKER_OLLAMA_URL` | Ollama base URL | `http://localhost:11434` |
 | `MODEL_PICKER_OLLAMA_TIMEOUT` | Seconds per `ask_local` call | `120` |
+| `MODEL_PICKER_OLLAMA_RAW` | Per-model raw prompt for `ask_local` (see below): `{"<model>": {"template": "...{prompt}...", "stop": [...]}}` | unset |
 | `MODEL_PICKER_OLLAMA` | `0` hides the `ask_local` tools | `1` |
 | `MODEL_PICKER_TIERS` | Tiers this environment can launch, e.g. `haiku,sonnet,opus` where Fable isn't enabled. Others are never recommended or offered to the router. A missing tier is replaced by the next stronger available one; only when nothing stronger exists (e.g. no Fable) does work step down, at high effort. A value naming no Claude tier is ignored with a warning | all |
 | `MODEL_PICKER_FLOORS` | JSON `{"pattern": "tier"}` or `{"pattern": "tier/effort"}`: your own minimum model (and effort) per kind of task, e.g. `{"review": "opus/high"}`. A stronger model meets it at any effort; an unavailable floor model is replaced by the nearest available one. A launch below it is reminded of the rule; an omitted effort counts as below an effort floor. Matched against the launch description and agent type (first 300 characters); a plain word matches at a word start, anything else is a regex and runs as written. Never lowers a recommendation. A launch on the floored tier counts as followed, and its saving is listed under your rule, not credited to model-picker | unset |
@@ -212,6 +213,16 @@ The plugin ships a small stdlib MCP server (`mcp/local_server.py`) with two tool
 - each call is logged to the ledger (model, token counts, seconds; never the prompt or answer) and shows up in `/model-picker:report` with what it would have cost at Haiku prices.
 
 Without a configured model the tools still list but return a clear error naming the installed models; with Ollama stopped they return "not reachable" instead of failing. `MODEL_PICKER_OLLAMA=0` hides them. Small local models are fine for simple transformation and weak at reasoning or long structured writing, so check what they return.
+
+#### Raw prompt for one model (`MODEL_PICKER_OLLAMA_RAW`)
+
+Some models need their own turn format, and Ollama's chat template gets it wrong. For a model with an entry in `MODEL_PICKER_OLLAMA_RAW` (in the environment as JSON, or in `~/.config/model-picker/config.json` as an object), `ask_local` calls `/api/generate` with `raw: true`, the filled template as the prompt, and your `stop` list. Models without an entry still use `/api/chat`. Example for Muse Glimmer:
+
+```json
+{"MODEL_PICKER_OLLAMA_RAW": {"muse-glimmer-1.5:30b": {"template": "<|begin_of_text|><|start|>user<|message|>{prompt}<|eot|><|start|>assistant to=user<|message|>", "stop": ["<|eot|>", "<|eom|>"]}}}
+```
+
+This format is unofficial: Ollama PR #18687 shows the `to=user` channel, but Meta has not documented it. `{prompt}` is required. If the caller passes `system`: with a `{system}` placeholder it is filled in there (write the system turn in the same channel format around it; with no system the placeholder becomes empty), otherwise the system text is put before the prompt. If the raw call fails, returns nothing, or the answer contains a channel marker (`<|start|>` or `to=self`), `ask_local` retries once through `/api/chat` and the stamp says `raw fallback`. A bad setting is ignored with a warning on stderr.
 
 ### Other routes
 

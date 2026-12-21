@@ -8,6 +8,7 @@ Settings (environment, or ~/.config/model-picker/config.json like the hooks):
   MODEL_PICKER_OLLAMA_MODEL    model to use (e.g. qwen2.5:7b-instruct); also turns on the local tier
   MODEL_PICKER_OLLAMA_URL      default http://localhost:11434
   MODEL_PICKER_OLLAMA_TIMEOUT  seconds per call, default 120
+  MODEL_PICKER_OLLAMA_RAW      per-model raw prompt: {model: {template, stop}}; see README
   MODEL_PICKER_OLLAMA          0 hides the tools entirely
 
 Every answer ends with a stamp naming the model that produced it, and each call is logged to the
@@ -16,6 +17,7 @@ Stdlib only.
 """
 
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -77,12 +79,19 @@ def installed_models(cfg):
 
 
 RAW_MARKERS = ("<|start|>", "to=self")
+_WARNED = set()
+
+
+def _warn_once(msg):
+    if msg not in _WARNED:
+        _WARNED.add(msg)
+        print(f"model-picker: {msg}", file=sys.stderr)
 
 
 def _raw_entry(cfg, model):
     """The raw-prompt entry for `model` from MODEL_PICKER_OLLAMA_RAW, or None. A bad shape warns and is ignored."""
     raw = cfg.get("MODEL_PICKER_OLLAMA_RAW")
-    if raw in (None, "", {}):
+    if raw in (None, "", {}) or not isinstance(model, str):
         return None
     try:
         if isinstance(raw, str):
@@ -97,17 +106,23 @@ def _raw_entry(cfg, model):
                 or "{prompt}" not in entry["template"]
                 or not isinstance(stop, list) or not all(isinstance(x, str) for x in stop)):
             raise ValueError(f"entry for {model!r} needs a string `template` with {{prompt}} and a list of string `stop`")
-        return {"template": entry["template"], "stop": stop}
+        return {"template": entry["template"], "stop": [x for x in stop if x]}
     except ValueError as exc:
-        print(f"model-picker: ignoring MODEL_PICKER_OLLAMA_RAW: {exc}", file=sys.stderr)
+        _warn_once(f"ignoring MODEL_PICKER_OLLAMA_RAW: {exc}")
         return None
 
 
 def _raw_prompt(entry, prompt, system):
-    template, system = entry["template"], (str(system) if system else "")
-    if "{system}" in template:
-        return template.replace("{system}", system).replace("{prompt}", prompt)
-    return template.replace("{prompt}", f"{system}\n\n{prompt}" if system else prompt)
+    """Fill the template in one pass; "<|" in user text is broken up so it cannot fake a turn."""
+    def clean(text):
+        return str(text).replace("<|", "< |")
+    system = clean(system) if system else ""
+    prompt = clean(prompt)
+    template = entry["template"]
+    if "{system}" not in template:
+        prompt = f"{system}\n\n{prompt}" if system else prompt
+    values = {"{system}": system, "{prompt}": prompt}
+    return re.sub(r"\{system\}|\{prompt\}", lambda m: values[m.group(0)], template)
 
 
 def ask_local(cfg, args):
@@ -136,9 +151,13 @@ def ask_local(cfg, args):
                 "stream": False, "options": {"num_predict": max_tokens, "temperature": 0.2, "stop": entry["stop"]}},
                 timeout=timeout)
             text = str(data.get("response") or "").strip()
-        except Exception:
+        except Exception as exc:
             text = ""
+            _warn_once_note = f"raw call failed ({type(exc).__name__}: {exc}); falling back to chat"
+            print(f"model-picker: {_warn_once_note}", file=sys.stderr)
         if not text or any(m in text for m in RAW_MARKERS):
+            if text:
+                print("model-picker: raw answer had a channel marker or was empty; falling back to chat", file=sys.stderr)
             data, text, fallback = None, "", " · raw fallback"
     if data is None:
         try:

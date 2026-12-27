@@ -115,7 +115,11 @@ def parse_claude_session(content: str) -> tuple:
 
 def search_claude_dir(project_dir: Path, query: str, display: str) -> list:
     results = []
+    current_id = os.getenv("CLAUDE_CODE_SESSION_ID")
     for fpath in project_dir.glob("*.jsonl"):
+        sid = fpath.stem
+        if current_id and sid == current_id:
+            continue
         try:
             content = fpath.read_text(errors="replace")
             mtime = fpath.stat().st_mtime
@@ -127,7 +131,6 @@ def search_claude_dir(project_dir: Path, query: str, display: str) -> list:
         if query and not matches_query(user_text, query):
             continue
 
-        sid = fpath.stem
         dt = datetime.fromtimestamp(mtime)
         results.append({
             "date": dt,
@@ -318,6 +321,8 @@ def search_codex(query: str, search_all: bool, include_subagents: bool) -> list:
         return []
 
     project_root = None if search_all else resolve_project_root()
+    # A subagent has its own thread ID and shares the root conversation's session ID.
+    current_ids = (os.getenv("CODEX_THREAD_ID"), os.getenv("CODEX_SESSION_ID"))
 
     candidates = None
     if query and _prefilter_safe(query):
@@ -337,6 +342,8 @@ def search_codex(query: str, search_all: bool, include_subagents: bool) -> list:
         if parsed is None:
             continue
         cwd, session_id, preview, user_text = parsed
+        if session_id and session_id in current_ids:
+            continue
 
         if query and not matches_query(user_text, query):
             continue
@@ -478,7 +485,8 @@ def main():
         hint = f'\nQuery: "{query}"' if query else ""
         suggestion = "\nTry adding --all to search across all projects." if query and not search_all else ""
         if output_json:
-            print(json.dumps({"error": msg, "query": query, "scope": scope, "sessions": [], "total": 0}))
+            print(json.dumps({"error": msg, "query": query, "scope": scope,
+                              "sessions": [], "total": 0, "shown": 0, "untitled_count": 0}))
         else:
             print(msg + hint + suggestion)
         return

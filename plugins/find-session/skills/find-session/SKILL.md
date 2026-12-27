@@ -31,6 +31,8 @@ Replace `KEYWORDS` with the user's search terms (space-separated). Omit keywords
 
 The current-project scope resolves the project root via git (or cwd). Claude sessions are matched by directory slug; Codex sessions are matched by the `cwd` recorded in each transcript's `session_meta`.
 
+The search skips exact matches for `CLAUDE_CODE_SESSION_ID` in Claude Code and for either `CODEX_THREAD_ID` or `CODEX_SESSION_ID` in Codex. When a Codex subagent searches, this leaves out both its own thread and the root conversation. `--include-subagents` still shows other matching subagents. If a source supplies no ID, the search keeps all its matches.
+
 ## Step 2: Check for Haiku summarization
 
 Read `config.json` and check the `# UNTITLED_COUNT=N TOTAL_SHOWN=M` hint line on stderr.

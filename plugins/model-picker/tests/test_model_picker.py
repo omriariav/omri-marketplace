@@ -1646,7 +1646,15 @@ results += [
 
 # v0.4.9: "you asked for" a model or effort in the prompt.
 da = mp.detect_ask
+# A closing quote at the end reveals how far each opener can scan without a timing threshold.
+for opener, closer in (("“", "”"), ("‘", "’")):
+    unmatched = opener * 20000
+    results.append(check(f"ask: {opener} stops at the next opener instead of rescanning the suffix",
+                         mp._QUOTED.findall(unmatched + closer) == [opener + closer]
+                         and da(unmatched) is None))
 results += [
+    check("ask: curly quotes hide requests, including mixed nested quotes",
+          da("“use opus”") is None and da("‘use opus’") is None and da("“a ‘use opus’ c”") is None),
     check("ask: model named with a verb", da("run the search on haiku please") == {"tier": "haiku", "effort": None}),
     check("ask: model + effort", da("use opus at high effort for the review") == {"tier": "opus", "effort": "high"}
           and da("Use Claude Sonnet agents, effort: low") == {"tier": "sonnet", "effort": "low"}),

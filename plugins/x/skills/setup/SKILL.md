@@ -16,9 +16,13 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 ## 1. Binary
 
 `command -v xcli`. If missing, tell the user exactly what will be installed and from where, then run the install (Claude Code will ask permission for it; that replaces a separate question):
-- `go install github.com/omriariav/xcli/cmd/xcli@latest` (the repo is public; `@latest` installs the newest published version, and the plugin needs v0.1.2 or newer; the plugin's write-guard hook needs it. The link cost hint in `/x:post` needs v0.1.4 or newer, and the OAuth 2.0 login needs v0.1.5 or newer).
+- `go install github.com/omriariav/xcli/cmd/xcli@latest` installs the latest published version from the public repository.
 - Fallback: in a local checkout of the xcli repo, `make install`.
-- Make sure `$(go env GOPATH)/bin` is on PATH. Then `xcli version` to confirm it is v0.1.2 or newer; with an older or missing `xcli` the hook does nothing. Below v0.1.4 the link cost hint is missing and the write-guard hook misses some indirect writes. Below v0.1.5 `xcli auth login` opens the consent page on `api.x.com`, which answers HTTP 403 in the browser, so the OAuth 2.0 login cannot complete. Below v0.2.0 there is no local post cache, so a post read again on a later day is billed again. Suggest updating to v0.2.0 or newer (the same `go install` command), and require v0.1.5 or newer before proposing `xcli auth login`.
+- Make sure `$(go env GOPATH)/bin` is on PATH.
+
+For both new and existing installations, run `xcli version`. The plugin requires **v0.1.1 or newer** for `xcli preview`. If the installed version is older, stop and ask the user to update with the `go install` command above. Check the version again before continuing.
+
+Below v0.1.4 the link cost hint in `/x:post` is missing. Below v0.1.5 `xcli auth login` opens the consent page on `api.x.com`, which answers HTTP 403 in the browser, so the OAuth 2.0 login cannot complete. Below v0.2.0 there is no local post cache, so a post read again on a later day is billed again. Suggest updating to v0.2.0 or newer (the same `go install` command), and require v0.1.5 or newer before proposing `xcli auth login`.
 
 ## 2. Status
 
@@ -32,7 +36,7 @@ Most operations work with OAuth 1.0a alone. OAuth 2.0 is needed only for the few
 - **OAuth 2.0, least privilege**: granted in small pieces. `xcli auth scopes` lists presets (`read`, `post`, `bookmarks`, `likes`, `follows`, `lists`, `dm`, ...) and scopes, marking what is granted. `xcli auth login --client-id ID` asks only for the minimum; `--for <preset|operationId>` grants what a feature needs; `--add` extends the existing grant (without it a login replaces it); `--readonly` drops write scopes; `--no-browser` prints the URL. A confidential client adds `--client-secret-stdin`.
   The login needs xcli v0.1.5 or newer (see step 1). It opens a browser and needs the app's OAuth 2.0 client id and the callback `http://127.0.0.1:8739/callback` registered under "User authentication settings" in the developer portal. **The user runs it** (suggest `! xcli auth login ...`); the agent proposes the command and does not try to complete the flow.
 - **Bearer (app-only reads)**: `xcli auth bearer` derives one from the OAuth 1.0a keys; `--token-stdin` stores one the user pipes in.
-- **Remove**: `xcli auth logout` needs one of `--oauth1`, `--oauth2`, `--bearer`, `--all`, and `--yes`. It deletes stored credentials: run it without `--yes` once to show what would be removed (it exits 3), ask with `AskUserQuestion`, then add `--yes` (Claude Code will prompt for it). `xcli preview` does not cover `auth` commands.
+- **Remove**: `xcli auth logout` needs one of `--oauth1`, `--oauth2`, `--bearer`, `--all`, and `--yes`. It deletes stored credentials: run it without `--yes` once to show what would be removed (it exits 3), ask with `AskUserQuestion`, and add `--yes` only if the user approves removing those exact credentials. `xcli preview` does not cover `auth` commands.
 
 ## 4. Existing users and the macOS keychain
 

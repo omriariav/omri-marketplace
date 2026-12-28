@@ -24,7 +24,7 @@ python3 scripts/find_session.py [--all] [--json] [--source claude|codex|both] [-
 - Default: searches the current project's sessions only (fast, no noise), **both sources**
 - `--all` (or `-all`): searches across all projects and shows `[source · project]` labels
 - `--source claude|codex|both`: limit to one source (default `both`). Shorthand: `--claude`, `--codex`, `--both`
-- `--include-subagents`: include Codex subagent sessions (guardian auto-review judges, spawned children) — excluded by default as non-resumable noise
+- `--include-subagents` includes Codex subagents and guardian reviews. By default the search skips sessions whose `thread_source` is `subagent` or `guardian_review`. Mentioning “guardian” in a conversation does not hide it.
 - `--json`: outputs structured JSON (useful for programmatic follow-up); error paths also return JSON
 
 Replace `KEYWORDS` with the user's search terms (space-separated). Omit keywords to list the most recent sessions. Always shell-quote arguments that contain special characters.

@@ -40,6 +40,8 @@ jobs:
           python-version: "3.12"
       - name: Validate repository files
         run: python3 scripts/validate_repository.py
+      - name: Test session search
+        run: python3 -I plugins/find-session/tests/test_find_session.py
       - name: Test future-plugin onboarding
         run: python3 scripts/test-native-generator.py
       - name: Test release metadata

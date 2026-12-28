@@ -212,11 +212,16 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 /x:search "from:jack has:media" --limit 10
 ```
 
-**Safety:** `xcli` refuses any request that changes data unless `--yes` is passed. The skills pre-approve only read and preview commands (`xcli preview <command>` shows exactly what a command would send and cannot send anything). For every write the skill shows you the preview and asks, and then Claude Code shows its own permission prompt for the real command (it may come from the hook below), which is the hard stop. The plugin also ships a Claude Code hook (`hooks/hooks.json`) that runs `xcli guard claude-code` before every Bash call, in any session where the plugin is enabled (outside the /x skills and in subagents too), even when your own settings allow `xcli`. It asks before an `xcli` command that sends with `--yes`, and before `xcli` commands that change local things without it (`--output FILE`, `auth setup|login|bearer|logout`, `spec update`); it stays silent for reads, `xcli preview` and commands that only mention xcli. It needs xcli v0.1.2 or newer and does nothing with an older or missing xcli. See it with `/hooks`. To turn it off, disable the plugin (which also removes the skills) or set `disableAllHooks: true`, which turns off every hook; Claude Code documents no way to disable a single plugin hook. Limits: it parses one command line and is best-effort, so it does not see an alias, function or variable defined in an earlier command, a script or Makefile target that runs xcli, or a renamed binary, and a deliberately obfuscated command can get past it; in dontAsk mode a write is denied rather than prompted. Verified on 2026-12-13: in a normal interactive Claude Code session the hook's "ask" shows a permission prompt with the guard's reason, also when an allow rule covers all of `xcli`, and in headless runs (`claude -p`) the ask becomes a refusal. Verified on 2026-12-13 with Claude Code 2.1.346: in a headless bypass-permissions run (the setting that skips permission prompts) the hook's "ask" still stopped the write (it became a refusal) while a read ran. An interactive bypass-permissions session was not tested, and this is observed behaviour of one version, not a documented guarantee, so still review commands yourself there. The control is your approval of the exact command (the skill's question, Claude Code's prompt, the hook's prompt); `xcli`'s refusal to write without `--yes` only guarantees that nothing is sent by accident.
+**Approval for X writes**
+
+`xcli` refuses to write to X without `--yes`. Before each write, the skill shows you the output of `xcli preview`, which sends nothing, and asks you to approve the exact text, target and action. It adds `--yes` only after you approve. Any change requires a new preview and approval.
+
+Your agent may also ask for permission to run the command, depending on your settings. The plugin does not monitor shell commands outside these skills.
 
 **Setup (one-time):**
 ```bash
-go install github.com/omriariav/xcli/cmd/xcli@latest   # needs xcli v0.1.2 or newer (v0.2.0 recommended: it adds the local post cache; the OAuth 2.0 login needs v0.1.5); check with `xcli version`
+go install github.com/omriariav/xcli/cmd/xcli@latest     # v0.2.0+ recommended for the local post cache
+xcli version                                             # The plugin requires v0.1.1+ for `xcli preview`. OAuth 2.0 login needs v0.1.5+.
 xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
 xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)
 ```

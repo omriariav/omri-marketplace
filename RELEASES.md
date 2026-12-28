@@ -1,5 +1,11 @@
 # Releases
 
+## x v3.0.6 (2026-12-28)
+
+- **The plugin no longer installs the Claude Code Bash hook.** If you allow all `xcli` commands, Claude Code may run a write with `--yes` without a separate permission prompt, even outside the X skills. You also lose the hook’s prompt for local changes such as writing a file with `--output`.
+- **The X skills still ask before writing.** They show you a preview and ask you to approve the exact text, target and action. Only then do they add `--yes`. Without that flag, `xcli` refuses to write to X.
+- **You can add the hook yourself.** With xcli v0.1.2 or newer, follow the [xcli README instructions](https://github.com/omriariav/xcli#xcli-preview) to register `xcli guard claude-code` in `.claude/settings.json`.
+
 ## x v3.0.5 (2026-12-21)
 
 - **The skills know about the post cache in xcli v0.2.0.** `xcli read` now answers from a local cache when the post was fetched in the last 7 days, with no request and no charge: by `read` itself, or by a `bookmarks`, `timeline`, `mentions`, `likes` or `search` listing when the post is plain (no reply, quote, repost or media). `/x:read` explains the line that marks a cached copy, says when the numbers on it were fetched, and uses `--no-cache` only when fresh numbers matter. `xcli cache stats` is pre-approved in `/x:read`; `xcli cache clear` still asks.

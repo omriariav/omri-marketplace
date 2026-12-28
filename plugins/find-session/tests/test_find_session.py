@@ -29,14 +29,14 @@ class FindSessionTests(unittest.TestCase):
         path.write_text(json.dumps({"message": {"role": "user", "content": "nebula"}}) + "\n")
         return path
 
-    def codex(self, sid, *, parent=None, metadata=True):
+    def codex(self, sid, *, parent=None, metadata=True, thread_source="subagent", text="nebula"):
         path = self.home / ".codex/sessions/2026/01/01" / f"rollout-2026-01-01T00-00-00-{sid}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         meta = {"id": sid, "session_id": parent or sid, "cwd": str(self.home)}
         if parent:
-            meta.update(thread_source="subagent", parent_thread_id=parent)
+            meta.update(thread_source=thread_source, parent_thread_id=parent)
         message = {"type": "message", "role": "user",
-                   "content": [{"type": "input_text", "text": "nebula"}]}
+                   "content": [{"type": "input_text", "text": text}]}
         rows = [{"type": "session_meta", "payload": meta}] if metadata else []
         rows.append({"type": "response_item", "payload": message})
         path.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -85,6 +85,17 @@ class FindSessionTests(unittest.TestCase):
         ids = {"CODEX_SESSION_ID": A, "CODEX_THREAD_ID": B}
         self.check_results([("codex", D)], "nebula", **ids)
         self.check_results([("codex", C), ("codex", D)], "--all", "--include-subagents", **ids)
+
+    def test_guardian_reviews_require_include_subagents(self):
+        self.codex(A)
+        self.codex(B, parent=A, thread_source="guardian_review")
+        self.check_results([("codex", A)], "--codex")
+        self.check_results([("codex", A)], "--all", "nebula")
+        self.check_results([("codex", A), ("codex", B)], "--include-subagents", "nebula")
+
+    def test_guardian_in_user_text_is_searchable(self):
+        self.codex(A, text="Explain guardian reviews and the guardian_review marker")
+        self.check_results([("codex", A)], "guardian")
 
     def test_no_known_id_keeps_both_hosts(self):
         self.claude(A)

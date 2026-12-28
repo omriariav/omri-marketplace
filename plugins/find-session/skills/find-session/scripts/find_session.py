@@ -245,7 +245,7 @@ def parse_codex_session(fpath: Path, search_all: bool, project_root: str,
             if t == "session_meta":
                 cwd = p.get("cwd")
                 session_id = p.get("id")
-                if not include_subagents and p.get("thread_source") == "subagent":
+                if not include_subagents and p.get("thread_source") in ("subagent", "guardian_review"):
                     return None
                 if not search_all and project_root and not _cwd_in_project(cwd, project_root):
                     return None

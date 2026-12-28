@@ -232,11 +232,15 @@ Tests: `python3 plugins/model-picker/tests/test_model_picker.py`. Requires `pyth
 
 ## You asked for it
 
-When your prompt names a model or effort (`run the search on haiku`, `use opus at high effort`, `spawn a sonnet agent`), Claude reads it and the guide tells it your ask beats the recommendation. model-picker only labels the result; it never steers a launch from its own reading of your prompt:
+When your prompt names a model or effort (`run the search on haiku`, `use opus at high effort`, `spawn a sonnet agent`), Claude reads it and the guide tells it your ask beats the recommendation. model-picker uses its own reading of your prompt to label launches, track recommendations and decide when to give advice. It never overrides the model you explicitly launch.
 
 - A launch on the model you asked for gets no advice, and its stamp ends `· your call (opus/high effort); gpt-6-luna said sonnet/medium`.
 - The report lists those launches as your picks: they leave the follow rate, and their savings are listed under you, not credited to model-picker.
 - When the router's prompt line is shown (`MODEL_PICKER_PROMPT_ROUTE`), it ends `· you asked for opus`. With `1` that line appears only at natural breaks; launches are labeled either way.
 - Launches on anything else are judged as usual. An ask that names only an effort is shown on the prompt line but doesn't mark launches.
 
-Detection is deliberately narrow: a model after a verb (use, run, launch, spawn, start, switch to, go with, try, pick, do), as a name (`use opus`, `run it on haiku`) or as `a/the <model> agent`; `<level> effort` after use/run/at/with/on, `effort: <level>`, `set effort to <level>`. It skips questions, negations (`don't`/`can't`/`won't use opus`), code, double and curly quotes, quoted and indented lines and pasted model-picker output, and gives up when any second model is named (`use haiku vs opus`). It misses some real asks (`Can you run this on haiku?`); that costs a label, nothing else. The ask lasts until your next prompt; agent notifications keep it, slash commands clear it. It is stored per session under `asked/` in the state dir (model and effort only, no prompt text), and not at all with `MODEL_PICKER_ASK=0` or `MODEL_PICKER_LOG=0`.
+Detection is deliberately narrow: a model after a verb (use, run, launch, spawn, start, switch to, go with, try, pick, do), as a name (`use opus`, `run it on haiku`) or as `a/the <model> agent`; `<level> effort` after use/run/at/with/on, `effort: <level>`, `set effort to <level>`. It skips questions, negations (`don't`/`can't`/`won't use opus`), code, double and curly quotes, quoted and indented lines and pasted model-picker output, and gives up when any second model is named (`use haiku vs opus`). When curly quotes of the same kind nest, the inner pair can leave the outer text visible to the detector.
+
+If model-picker misses a request such as `Can you run this on haiku?`, the launch loses the `your call` label. It can count toward the follow rate and trigger a line of advice. With `MODEL_PICKER_BUDGET_ENFORCE=1`, the recommendation may also drop to a cheaper model or lower effort near the cap. The model you launch stays the same.
+
+The ask lasts until your next prompt. Agent notifications keep it and slash commands clear it. It is stored per session under `asked/` in the state dir (model and effort only, no prompt text), and not at all with `MODEL_PICKER_ASK=0` or `MODEL_PICKER_LOG=0`.

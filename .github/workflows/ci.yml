@@ -42,6 +42,10 @@ jobs:
         run: python3 scripts/validate_repository.py
       - name: Test session search
         run: python3 -I plugins/find-session/tests/test_find_session.py
+      - name: Test model picker
+        run: |
+          test_home="$(mktemp -d)"
+          env -i HOME="$test_home" PATH="$PATH" python3 -I plugins/model-picker/tests/test_model_picker.py
       - name: Test future-plugin onboarding
         run: python3 scripts/test-native-generator.py
       - name: Test release metadata

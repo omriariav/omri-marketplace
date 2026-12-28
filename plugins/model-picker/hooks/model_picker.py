@@ -1102,8 +1102,9 @@ _NEGATION = re.compile(r"\b(?:don['’]?t|do\s+not|(?:can|won|shouldn|mustn|does
                        r"|avoid|stop|instead\s+of|rather\s+than|without|except)\b"
                        r"[^.!?;,\n]{0,25}$", re.I)
 # Code (an unclosed fence runs to the end), inline code, double and curly quotes (straight single quotes are
-# left alone: they are usually apostrophes).
-_QUOTED = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’", re.S)
+# left alone: they are usually apostrophes). Stop at another same-kind opener so unmatched
+# curly quotes never scan the same suffix repeatedly.
+_QUOTED = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|\"[^\"\n]*\"|“[^”“\n]*”|‘[^’‘\n]*’", re.S)
 _ASK_ARTICLE_POEM = re.compile(r"\b(?:a|an|the)\s+$", re.I)
 ASK_TTL = 86400
 

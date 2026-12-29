@@ -1,5 +1,11 @@
 # Releases
 
+## find-session v1.2.2 (2026-12-28)
+
+- **Search skips your current conversation.** When Claude Code or Codex supplies the session ID, `/find-session` leaves that conversation out, even with `--all`. To find it later, search from another session.
+- **Codex guardian reviews are hidden by default.** Use `/find-session --include-subagents` to see them alongside other subagent sessions. This still skips the calling thread and its root conversation.
+- **v1.2.1 added native plugin manifests for Codex, Grok and Cursor** and fixed the argument hint so strict YAML parsers can read it.
+
 ## x v3.0.6 (2026-12-28)
 
 - **The plugin no longer installs the Claude Code Bash hook.** If you allow all `xcli` commands, Claude Code may run a write with `--yes` without a separate permission prompt, even outside the X skills. You also lose the hook’s prompt for local changes such as writing a file with `--output`.

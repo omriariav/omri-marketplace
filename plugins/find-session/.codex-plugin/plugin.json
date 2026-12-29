@@ -1,6 +1,6 @@
 {
   "name": "find-session",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Search past Claude Code and Codex conversations by keyword and get session IDs for claude --resume / codex resume.",
   "author": {
     "name": "Omri Ariav",

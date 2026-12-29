@@ -241,7 +241,7 @@ One skill on top of [`whts`](https://github.com/omriariav/whts-cli), a read-only
 - **What it may run:** it pre-approves `whts doctor`, `chats`, `messages` and `search`, and not `export-media`, which writes files.
 - **Privacy:** what the agent reads goes to your AI provider, stays in the session transcript, and can be stored by plugins that record tool output, such as a memory plugin. Switch those off for sessions that read your chats.
 
-**Requirements:** macOS, WhatsApp Desktop, Full Disk Access for your terminal app, and `go install github.com/omriariav/whts-cli/cmd/whts@latest`.
+**Requirements:** macOS, WhatsApp Desktop, Full Disk Access for your terminal app, and `whts` 0.4.0 or newer. Install or update the CLI with `go install github.com/omriariav/whts-cli/cmd/whts@latest`.
 
 `plugins/whts` is a copy made from each [`whts-cli`](https://github.com/omriariav/whts-cli) release. Change it there, not here.
 

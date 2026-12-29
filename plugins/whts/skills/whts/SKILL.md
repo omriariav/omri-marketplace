@@ -29,11 +29,14 @@ request line still shows one, the user's request is their message.
      Inside a sandbox such as `whatsapp-guard.sh` this is on purpose: do not ask for
      Full Disk Access and do not look for another way to the files.
    - Any other error: show the user the error line and stop.
-2. Find the chat: `whts chats --max 50`, or search across chats with
-   `whts search "<words>" --days 30 --max 20`. If more than one chat or person could
-   be meant, ask the user which one. Do not guess.
+2. For a named chat, run `whts chats --name "<name>"` first. Only if nothing matches,
+   list recent chats with `whts chats --max 50`. If several chats match, ask the user
+   which one they mean. Do not guess. To find message text across chats, use
+   `whts search "<words>" --days 30 --max 20`.
 3. Read with a bound, never a whole history:
    `whts messages <chat id> --days 7 --max 200`, or `--since` and `--until`.
+   Dates start at local midnight. `--since` is inclusive and `--until` is exclusive.
+   For one local day use `--since 2024-03-01 --until 2024-03-02`. JSON times are UTC.
 4. Answer, and say what you read: which chat, which dates and how many messages.
 
 If the user's request includes `whts` flags such as `--db-dir <folder>`, add them to

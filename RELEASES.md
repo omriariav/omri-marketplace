@@ -1,5 +1,12 @@
 # Releases
 
+## model-picker v0.10.0 (2026-12-29)
+
+- **You can list models outside Claude as "seats".** `MODEL_PICKER_SEATS` takes `local:<model>` and `cli:<name>:<model>`. Describe each in your own card file (`~/.config/model-picker/cards.json`): what it can and cannot do, whether it may receive company data, cost and latency. An optional routing file maps kinds of task to a seat.
+- **Shadow mode only.** Recommendations don't change and no seat is ever run. Each checked launch adds one `seat_shadow` line to the ledger: the actual recommendation, your routing file's pick and the router's pick. `python3 hooks/model_picker.py seats` checks your files.
+- **With a router configured, seats add one router call per checked launch.** It runs in the background and counts toward router calls and cost in the report. It sends your card text to the router. A `command` router receives this call with `"mode": "seats"` and must answer `{"choice": ...}`.
+- With no seats configured, nothing changes.
+
 ## whts v0.4.0 (2026-12-29)
 
 - **Update the `whts` CLI to 0.4.0 or newer.** Run `go install github.com/omriariav/whts-cli/cmd/whts@latest`. Version 0.3.0 rejects the new `chats --name` flag.

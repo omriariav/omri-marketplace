@@ -1,7 +1,7 @@
 """Local usage ledger for model-picker: decision log, subagent token usage, cost and savings.
 
 Everything stays on this machine in $MODEL_PICKER_STATE_DIR (default ~/.config/model-picker):
-  log.jsonl                 one JSON object per line (decisions, usage, prompts, router calls, ...)
+  log.jsonl                 one JSON object per line (decisions, usage, prompts, router calls, seat shadows, ...)
   log.<epoch>.jsonl         rotated files (at 5 MB); the newest KEEP_ROTATED are kept
 
 Prices are Claude API list prices per million tokens from Anthropic's "Which Claude model should
@@ -581,7 +581,7 @@ def _router_totals(cfg, recs, credit):
     first_new = None
     for row in recs:
         kind = row.get("kind")
-        if kind not in ("decision", "prompt", "router_call"):
+        if kind not in ("decision", "prompt", "router_call", "seat_shadow"):
             continue
         if kind != "router_call" and "router_called" not in row:
             legacy = True
@@ -594,6 +594,8 @@ def _router_totals(cfg, recs, credit):
             if isinstance(shadow, dict):
                 replied = "tier" in shadow or shadow.get("error") == "HTTPError"
                 calls += shadow.get("called", replied) is True
+        elif kind == "seat_shadow":
+            calls += row.get("router_called") is True
         else:  # prompt verdict or a standalone request (failed prompt or manual route)
             calls += 1
     coverage = None

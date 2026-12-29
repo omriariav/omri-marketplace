@@ -188,6 +188,56 @@ def google_decisions(task, tiers, cfg):
                    f"google-decisions:{model}")
 
 
+# --- one choice among Claude tiers and external seats (shadow only, see seats.py) ---------------------------
+# Separate from the routers above so that what they send for the live pick never changes.
+CHOICE_INSTRUCTIONS = ("Which is the cheapest choice that will reliably complete this AI-agent task? "
+                       "Respect what each choice cannot do and its data rules.")
+
+
+def _choice_result(answer, choices, source):
+    pick = answer.get("choice")
+    if not isinstance(pick, str) or pick not in choices:
+        raise ValueError("no usable choice answer")
+    return {"choice": pick, "confidence": float(_confidence(answer, pick)), "source": source}
+
+
+def openai_choice(task, choices, tiers, cfg):
+    """choices: {name: description}."""
+    base = (cfg.get("MODEL_PICKER_ROUTER_URL") or "https://api.openai.com").rstrip("/")
+    model = cfg.get("MODEL_PICKER_ROUTER_MODEL") or "gpt-6-luna"
+    body = {"model": model, "input": task,
+            "questions": [{"type": "choice", "name": "choice", "instructions": CHOICE_INSTRUCTIONS,
+                           "choices": [{"value": n, "description": d} for n, d in choices.items()]}]}
+    if cfg.get("_metadata"):
+        body["metadata"] = cfg["_metadata"]
+    auth = {"Authorization": f"Bearer {cfg['_api_key']}"} if cfg.get("_api_key") else {}
+    data = _post(f"{base}/v1/decisions", body, {**auth, **cfg.get("_headers", {})}, cfg)
+    answers = {a.get("name"): a for a in data.get("answers", []) if isinstance(a, dict)}
+    return _choice_result(answers.get("choice") or {}, choices, f"openai-decisions:{model}")
+
+
+def google_choice(task, choices, tiers, cfg):
+    base = (cfg.get("MODEL_PICKER_ROUTER_URL") or "https://generativelanguage.googleapis.com").rstrip("/")
+    model = cfg.get("MODEL_PICKER_ROUTER_MODEL") or "gemini-decision-1"
+    body = {"model": model, "input": task,
+            "questions": {"choice": {"type": "choice", "instructions": CHOICE_INSTRUCTIONS, "criteria": choices}}}
+    auth = {"x-goog-api-key": cfg["_api_key"]} if cfg.get("_api_key") else {}
+    data = _post(f"{base}/v1beta/decisions", body, {**auth, **cfg.get("_headers", {})}, cfg)
+    answers = data.get("answers") or {}
+    return _choice_result(answers.get("choice") or {}, choices, f"google-decisions:{model}")
+
+
+def command_choice(task, choices, tiers, cfg):
+    """JSON {mode: "seats", task, tiers, efforts, choices: {name: description}} on stdin ->
+    JSON {choice, confidence} on stdout. An answer without `choice` (a command that only knows tiers) is an error."""
+    cmd = cfg.get("MODEL_PICKER_ROUTER_CMD")
+    if not cmd:
+        raise ValueError("MODEL_PICKER_ROUTER_CMD is not set")
+    req = {"mode": "seats", "task": task, "tiers": tiers, "efforts": EFFORTS, "choices": choices}
+    data = json.loads(run_shell(cmd, cfg["_timeout"], json.dumps(req), attempt=cfg.get("_attempt")))
+    return _choice_result(data, choices, "command")
+
+
 def run_shell(cmd, timeout, stdin=None, keep_stderr=False, attempt=None):
     """Run a shell command with a hard timeout that also kills its children (`a; b`, pipes), so a slow
     command never outlives the hook. Returns stdout; raises on timeout or a non-zero exit.
@@ -241,4 +291,5 @@ def command(task, tiers, cfg):
 
 
 ROUTERS = {"openai-decisions": openai_decisions, "google-decisions": google_decisions, "command": command}
+CHOICE_ROUTERS = {"openai-decisions": openai_choice, "google-decisions": google_choice, "command": command_choice}
 DEFAULT_KEY_ENV = {"openai-decisions": "OPENAI_API_KEY", "google-decisions": "GEMINI_API_KEY"}

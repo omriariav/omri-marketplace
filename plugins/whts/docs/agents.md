@@ -40,14 +40,15 @@ invented.
    never try to get around the block. Exit 4 means WhatsApp changed its format: stop and
    tell the user.
 
-2. Find the chat:
+2. When the user names a chat, look up that name first.
 
    ```sh
-   whts chats --max 30
+   whts chats --name "Book Club"
    ```
 
-   Pick the chat by `name`; use its `id` from then on. If two chats have the same name,
-   ask the user which one. `id` values that start with `pk:` are valid ids.
+   If several chats match, ask the user which one they mean. Do not guess.
+   Only if nothing matches, list recent chats with `whts chats --max 30`.
+   Use the selected chat's `id` from then on. Values starting with `pk:` are valid.
 
 3. Read only what you need, with a bound:
 
@@ -56,7 +57,12 @@ invented.
    ```
 
    `--max N` keeps the newest N messages of the range and prints them oldest first.
-   Prefer `--days` or `--since`/`--until` over reading a whole chat.
+   Prefer `--days` or `--since`/`--until` over reading a whole chat. Dates start at
+   local midnight. `--since` is inclusive and `--until` is exclusive. For March 1
+   alone use `--since 2024-03-01 --until 2024-03-02`. JSON and JSONL times are
+   UTC, so convert them to local time when reporting the day. If `--until` is at
+   or before the start (including one set by `--days`), correct the range before
+   drawing conclusions about the chat.
 
 4. To find something across chats, search instead of reading everything:
 
@@ -105,7 +111,7 @@ invented.
 | 3 | No access or no WhatsApp folder: stop and tell the user. Inside a guard such as `whatsapp-guard.sh` this is on purpose: do not ask for Full Disk Access or try to get around it. Otherwise the user may need to grant Full Disk Access or install WhatsApp. |
 | 4 | Database format not recognised: stop, tell the user. |
 | 5 | WhatsApp was writing during the copy: retry once; if it repeats, tell the user. |
-| 6 | Chat not found or ambiguous: list chats again and use an exact `id`. |
+| 6 | The chat or message was missing, or several chats matched. Try `whts chats --name TEXT` first. Ask the user to choose if several match, then use the exact `id`. |
 | 7 | Command not available in this version. |
 | 130 | Interrupted. |
 

@@ -1,5 +1,11 @@
 # Releases
 
+## whts v0.4.0 (2026-12-29)
+
+- **Update the `whts` CLI to 0.4.0 or newer.** Run `go install github.com/omriariav/whts-cli/cmd/whts@latest`. Version 0.3.0 rejects the new `chats --name` flag.
+- **You can give part of a chat name.** `/whts` looks for matching names first and asks you to choose if several match. It lists recent chats only if no name matches.
+- **Invalid date ranges now give an error.** `--until` must be later than the start set by `--since` or `--days`. For one local day, use that date for `--since` and the next day for `--until`.
+
 ## find-session v1.2.2 (2026-12-28)
 
 - **Search skips your current conversation.** When Claude Code or Codex supplies the session ID, `/find-session` leaves that conversation out, even with `--all`. To find it later, search from another session.

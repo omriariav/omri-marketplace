@@ -1280,6 +1280,11 @@ SEAT_SHADOW_ALARM = 30  # seconds; backstop so the detached process never linger
 SEAT_SAMPLE_DEFAULT = 5
 
 
+def _seat_timeout(signum, frame):
+    # Let seat_router_pick record a dispatched call even if a trickling reply outlasts the alarm.
+    raise TimeoutError
+
+
 def seat_sample(cfg):
     """(N, warning) from MODEL_PICKER_SEATS_SAMPLE: shadow 1 in N eligible launches; 0 = off."""
     raw = cfg.get("MODEL_PICKER_SEATS_SAMPLE")
@@ -1963,6 +1968,7 @@ def main():
         return
     if event == "seat-shadow":  # the detached process spawn_seat_shadow starts; its job is on stdin
         if hasattr(signal, "SIGALRM"):
+            signal.signal(signal.SIGALRM, _seat_timeout)
             signal.alarm(SEAT_SHADOW_ALARM)
         handle_seat_shadow(json.load(sys.stdin), cfg)
         return

@@ -2973,6 +2973,28 @@ results.append(check("seats: an HTTP error is logged, counted as a call",
 
 seat_srv.shutdown()
 
+# Fire the worker's real alarm signal during the response read, without a 30-second sleep.
+if hasattr(signal, "SIGALRM"):
+    alarm_cfg = {**fresh_state(), **SEATS_ON, **OA}
+    alarm_code = """
+import signal, sys
+from unittest.mock import patch
+sys.path.insert(0, sys.argv.pop(1))
+import model_picker
+with patch("urllib.request.urlopen") as post:
+    post.return_value.__enter__.return_value.read.side_effect = lambda: signal.raise_signal(signal.SIGALRM)
+    model_picker.main()
+    post.assert_called_once()
+"""
+    alarm_run = subprocess.run([sys.executable, "-I", "-c", alarm_code, str(HOOK.parent), "seat-shadow"],
+                               input=json.dumps({"task": "Summarize the notes"}), text=True, timeout=10,
+                               env={**os.environ, **alarm_cfg})
+    alarm_row = one(ledger.read(alarm_cfg))
+    results.append(check("seats: alarm during a reply logs one timeout and counts the sent call once",
+                         alarm_run.returncode == 0 and alarm_row.get("kind") == "seat_shadow"
+                         and alarm_row.get("router") == {"error": "TimeoutError"}
+                         and alarm_row.get("router_called") is True and ledger.report(alarm_cfg)["router_calls"] == 1))
+
 # report: seat calls count as router calls; a manual check command lists the setup
 rep_state = tempfile.mkdtemp(prefix="model-picker-seat-report-")
 rep_cfg = {"MODEL_PICKER_STATE_DIR": rep_state}

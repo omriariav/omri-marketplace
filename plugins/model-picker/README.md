@@ -196,7 +196,11 @@ The router reads each card as the description of that choice (text fields are cu
 
 Problems with your files never stop or change a launch: they show up as `warnings` on the line, and in `model_picker.py seats`. With `MODEL_PICKER_LOG=0` nothing is shadowed.
 
-**Cost and privacy.** The router pick needs a router (`MODEL_PICKER_ROUTER`); without one, `router` says `skipped` and only the static pick is recorded. With one, each sampled launch makes **one more router call**, including read-only agent types, which the live pick doesn't ask about; a launch that isn't shadowed costs nothing. It runs in a separate background process, so the launch doesn't wait for it, and the report counts it in router calls and cost. It sends the same task text as the live pick (`MODEL_PICKER_ROUTER_INPUT`) plus your seat names and card text, so put nothing in a card that the router's provider shouldn't see. The routing file stays on your machine.
+**Cost and privacy.** Without a router (`MODEL_PICKER_ROUTER`), `router` says `skipped` and only the static pick is recorded. With a usable seat card and an active router, each sampled launch makes **one more router call**, even for Explore, scout and Plan. The seat call and any API key command it needs (`MODEL_PICKER_ROUTER_API_KEY_CMD`) run in a separate background process, so the launch doesn't wait for them.
+
+Failed seat calls never start a router pause. Each sampled launch keeps making a call that counts toward router calls and estimated cost, even if the reply fails or times out. Seat calls do respect a pause started by live routing.
+
+The seat call sends the same task text as the live pick (`MODEL_PICKER_ROUTER_INPUT`) plus your seat names and card text, so put nothing in a card that the router's provider shouldn't see. The routing file stays on your machine.
 
 A `command` router gets `{"mode": "seats", "task", "tiers", "efforts", "choices": {name: description}}` on stdin and answers `{"choice": "<name>", "confidence": 0.9}`. Check `mode` first: a command that only knows tiers gets this call too, and its answer is logged as an error.
 

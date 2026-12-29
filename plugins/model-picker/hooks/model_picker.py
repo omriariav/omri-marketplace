@@ -656,18 +656,17 @@ def _decide(inp, cfg, use_router=True, allow_local=True, track=True):
         return fallback
     started, started_wall = time.monotonic(), time.time()
     shadow = None
-    if track and _shadow_on(name, cfg):  # not for `route` (track=False): it would print the pick and log nothing
+    if track and _shadow_on(name, cfg):  # only compare launch picks
         cfg = {**cfg, "_key": _key_or_error(name, cfg)}  # run a key command once for both calls
-        shadow = _start_shadow(name, inp, cfg, local)
-    box = {}
-    worker = threading.Thread(target=lambda: box.update(res=_route(router, name, inp, cfg, local, spend=True)),
-                              daemon=True)
-    worker.start()
+        shadow = _start_route(routers.openai_questions, name, inp, cfg, local)
+    worker, box = _start_route(router, name, inp, cfg, local, spend=True)
     worker.join(max(0.0, ROUTER_DEADLINE - (time.monotonic() - started)))
     fallback["router_ms"] = int((time.monotonic() - started) * 1000)
     rec = _decide_answer(box.get("res"), fallback, cfg, track, started_wall)
+    rec["router_called"] = _called(box)
     if shadow:
         rec["shadow"] = _finish_shadow(shadow, started)
+        rec["shadow"]["called"] = _called(shadow[1])
     return rec
 
 
@@ -678,19 +677,27 @@ def _shadow_on(name, cfg):
     return name == "openai-decisions" and str(cfg.get("MODEL_PICKER_ROUTER_QUESTIONS") or "").lower() == "shadow"
 
 
-def _start_shadow(name, inp, cfg, local):
-    """MODEL_PICKER_ROUTER_QUESTIONS=shadow: ask the yes/no questions too, in parallel, and only log the pick.
-    Never counted toward a router pause and never changes the recommendation."""
+def _start_route(router, name, inp, cfg, local, spend=False):
+    """Each worker marks its own dispatch before waiting for a reply. Even a join timeout
+    can then be distinguished from a slow key lookup, without waiting any longer."""
     box = {}
 
     def run():
         t0 = time.monotonic()
-        res = _route(routers.openai_questions, name, inp, cfg, local)
+        res = _route(router, name, inp, {**cfg, "_attempt": box}, local, spend=spend)
         box.update(res=res, ms=int((time.monotonic() - t0) * 1000))
 
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
     return worker, box
+
+
+def _called(box):
+    # An HTTP error is an answer. A failed connection (including a connect timeout) isn't.
+    res = box.get("res")
+    if isinstance(res, urllib.error.URLError) and not isinstance(res, urllib.error.HTTPError):
+        return False
+    return box.get("sent", False)
 
 
 def _finish_shadow(shadow, started):
@@ -1235,6 +1242,7 @@ def log_decision(cfg, payload, inp, outcome, chosen=None, rec=None, session_mode
         "kind": "decision", "session": payload.get("session_id"), "tool_use_id": payload.get("tool_use_id"),
         "tool": payload.get("tool_name"), "agent_type": str(inp.get("subagent_type") or "general-purpose"),
         "description": _short(inp.get("description") or inp.get("name")), "outcome": outcome,
+        "router_called": bool(rec and rec.get("router_called")),
         "chosen": chosen, "chosen_tier": chosen_tier, "session_model": session_model, "pinned": pinned,
         "chosen_effort": inp.get("effort") if isinstance(inp.get("effort"), str) else None,
     }
@@ -1553,24 +1561,27 @@ def _prompt_route_call(payload, cfg):
     inp = {"description": _short(prompt, 200), "subagent_type": "main-session"}
     # Router subprocesses (command router, key command) must finish inside the deadline, not be orphaned.
     rcfg = {**cfg, "MODEL_PICKER_ROUTER_TIMEOUT": min(_num(cfg, "MODEL_PICKER_ROUTER_TIMEOUT", 3), PROMPT_ROUTE_DEADLINE - 0.5)}
-    box = {}
-    worker = threading.Thread(target=lambda: box.update(res=_route(router, name, inp, rcfg, False)), daemon=True)
     started = time.monotonic()
-    worker.start()
+    worker, box = _start_route(router, name, inp, rcfg, False)
     worker.join(PROMPT_ROUTE_DEADLINE)
     res = box.get("res")
+    usable = isinstance(res, dict) and res.get("tier") in TIERS
+    if _called(box) and not usable:
+        # No recommendation to log. Record only the request, never the prompt or the error.
+        ledger.append(cfg, {"kind": "router_call"})
     notice = record_router(cfg, res, scope="prompt")
     if notice:
         return notice, "notice"
     why = _unavailable(res)
     if why:  # connection failures, timeouts, rejections and a missing key keep the break open
         return unavailable_label(cfg, why, fallback=False), "down"
-    if not isinstance(res, dict) or res.get("tier") not in TIERS:
+    if not usable:
         # The router was reached and replied, just not usably (malformed, a tier it wasn't offered): that
         # still closes the break, or a billed-but-unusable gateway would be called on every prompt.
         return None, "answered"
     ms = int((time.monotonic() - started) * 1000)
-    ledger.append(cfg, {"kind": "prompt", "session": payload.get("session_id"), "rec_tier": res["tier"],
+    ledger.append(cfg, {"kind": "prompt", "router_called": True, "session": payload.get("session_id"),
+                        "rec_tier": res["tier"],
                         "rec_effort": res.get("effort"), "source": res.get("source"), "confidence": res.get("confidence"),
                         "router_ms": ms, "session_tier": ledger.tier_of(ledger.last_model(payload.get("transcript_path")))})
     label = ledger._rec_label(res.get("source") or name)
@@ -1770,6 +1781,8 @@ def main():
     if event == "route":
         task = (" ".join(sys.argv[2:3]) or sys.stdin.read()).strip()
         rec = decide({"description": task[:200], "prompt": task}, cfg, track=False)
+        if rec.pop("router_called", False):
+            ledger.append(cfg, {"kind": "router_call"})
         # The skill reads this output into Claude's context: no router stderr (it may echo headers), no internals.
         print(json.dumps({k: v for k, v in rec.items() if k not in ("router_error", "router_fallback")}, indent=2))
         return

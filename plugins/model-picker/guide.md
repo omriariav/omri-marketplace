@@ -20,3 +20,11 @@ Rules:
 7. Switch the session model only at a natural break (after /compact or in a fresh session); the prompt cache belongs to the model that wrote it.
 8. Open every Agent, teammate, or workflow agent() prompt with one line: `Task: <kind of work and its output>. Stakes: <who relies on it and what a mistake costs; say "low" when it is easy to recheck>.` Describe kinds of material, never names, paths, data, or secrets: model-picker may send this line to its router.
 </model-picker-guide>
+
+## Reading the savings report
+
+`/model-picker:report` counts router requests for the selected period. Set
+`MODEL_PICKER_ROUTER_PRICE` to your price in US dollars per 1,000 calls to see
+the estimated cost and the net saving after deducting it from model-picker's
+credited saving. Leave the price unset if you don't know it. The report still
+shows calls, including routed prompts and the separate shadow request.

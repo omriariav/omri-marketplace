@@ -1997,6 +1997,92 @@ results.append(check("shadow on: a failing key command keeps the 0.5.1 label and
                      and all(r.get("shadow", {}).get("error") == "CalledProcessError" for r in frs)))
 q_srv2.shutdown()
 
+# Router costs count independent requests, including those with no usable recommendation.
+run(agent(description="test"), "advise", SPY)
+no_command = {**fresh_state(), "MODEL_PICKER_ROUTER": "command"}
+run(agent(description="test"), "advise", no_command)
+costly_command = {**fresh_state(), "MODEL_PICKER_ROUTER": "command", "MODEL_PICKER_ROUTER_CMD": "exit 3"}
+run(agent(description="test"), "advise", costly_command)
+results += [
+    check("router costs: primary and one batched shadow request, one launch verdict",
+          ledger.report(qst)["router_calls"] == 2 and ledger.report(qst).get("router_launch_calls") == 1
+          and ledger.report(qst)["router_hits"] == 1),
+    check("router costs: shadow HTTP errors, unusable answers and grace timeouts count",
+          ledger.report(fst)["router_calls"] == 8 and ledger.report(mst)["router_calls"] == 2
+          and ledger.report(sst)["router_calls"] == 2),
+    check("router costs: manual route counts its one request without shadow or task text",
+          ledger.report(e)["router_calls"] == 1 and "Q:lead" not in json.dumps(ledger.read(e))),
+    check("router costs: no key or failed key helper makes no requests",
+          ledger.report(fk)["router_calls"] == ledger.report(nokey)["router_calls"] == 0),
+    check("router costs: paused launch and absent command make no calls, failed router command counts",
+          ledger.report(SPY)["router_calls"] == ledger.report(no_command)["router_calls"] == 0
+          and ledger.report(costly_command)["router_calls"] == 1),
+    check("router costs: timed out prompt calls count without inventing successes",
+          ledger.report(pp)["router_calls"] == 3 and not ledger.report(pp)["prompts_routed"]),
+]
+rc = {**fresh_state(), **FAKE_ROUTER("sonnet", 0.9), "MODEL_PICKER_PROMPT_ROUTE": "1"}
+run(agent(description="test", prompt="PRIVATE"), "enforce", rc)  # denied, then retried without routing
+run(agent(description="test", model="sonnet"), "enforce", rc)
+run(agent(description="test", subagent_type="Explore"), "advise", rc)
+prompt_hook("check PRIVATE test results", rc, session="cost")
+prompt_hook("continue PRIVATE test work", rc, session="cost")  # mid-turn
+prompt_hook("check PRIVATE test results", {**rc, "MODEL_PICKER_ROUTER_CMD": "echo bad"})
+prompt_hook("check PRIVATE test results", {**rc, "MODEL_PICKER_ROUTER_CMD": "exit 3"})
+ledger.append(rc, {"kind": "local"})
+ledger.append(rc, {"kind": "prompt", "ts": time.time() - 90000})
+for why, saving in (("model-picker", 1.5), ("definition", 3.0)):
+    ledger.append(rc, {"kind": "usage", "tier": "haiku", "agent_id": why, "attribution": why, "saving": saving})
+price_key = "MODEL_PICKER_ROUTER_PRICE"
+priced = ledger.report({**rc, price_key: "25"}, "24h")
+plain = ledger.report(rc, "24h")
+results += [
+    check("router costs: denied + prompt + two prompt failures, no retry, mid-turn, local or old call",
+          priced["router_calls"] == 4 and priced["prompts_routed"] == 1 and priced["denied"] == 1
+          and priced.get("router_launch_calls") == 0 and "PRIVATE" not in json.dumps(ledger.read(rc))),
+    check("router costs: per thousand, subtract from credited saving only",
+          priced.get("router_cost") == 0.1 and priced.get("net_saving") == 1.4 and priced["saving"] == 4.5),
+    check("router costs: an explicit free rate is valid", ledger.report({**rc, price_key: 0}, "24h").get("router_cost") == 0),
+]
+even = fresh_state()
+for _ in range(3):
+    ledger.append(even, {"kind": "router_call"})
+ledger.append(even, {"kind": "usage", "tier": "haiku", "saving": 0.0033, "attribution": "model-picker"})
+results.append(check("router costs: break-even is exact even for fractional cents",
+                     ledger.report({**even, price_key: "1.1"}).get("net_saving") == 0))
+legacy = fresh_state()
+ledger.append(legacy, {"kind": "decision", "outcome": "explicit", "source": "command (0.92)", "router_ms": 0,
+                       "shadow": {"tier": "opus"}})
+ledger.append(legacy, {"kind": "prompt", "rec_tier": "opus"})
+ledger.append(legacy, {"kind": "decision", "source": "heuristic (router error: NoApiKey)", "router_ms": 1})
+old_report = ledger.report(legacy)
+run(agent(description="test"), "advise", {**legacy, **FAKE_ROUTER("opus", 0.9)})
+mixed = ledger.report(legacy)
+only = {**fresh_state(), "MODEL_PICKER_ROUTER": "command", "MODEL_PICKER_ROUTER_CMD": "exit 1",
+        "MODEL_PICKER_PROMPT_ROUTE": "always", price_key: "0.5"}
+prompt_hook("private prompt failed", only)
+results.append(check("router costs: a failed prompt stores only the event and timestamp",
+                     [set(row) for row in ledger.read(only)] == [{"ts", "kind"}]))
+rates = ("not-a-rate", "", -1, "NaN", "Infinity", "1e999", "1e-999", True, None, [], {})
+invalid = [ledger.report({**rc, price_key: v}, "24h") for v in rates]
+start = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(ledger.read(legacy)[-1]["ts"]))
+for render in (ledger.format_report, ledger.format_html):
+    results += [
+        check(f"{render.__name__}: call count, cost, net", all(s in render(priced) for s in
+              ("Router calls: 4", "Estimated router cost: $0.10", "Net saving: $1.40"))),
+        check(f"{render.__name__}: missing price prompts for rate, omits cost and net",
+              "Router calls: 4" in render(plain) and price_key in render(plain) and "Net saving" not in render(plain)
+              and "router cost:" not in render(plain) and plain.get("net_saving") is None and plain.get("router_cost") is None),
+        check(f"{render.__name__}: reject invalid prices without echoing config or computing a net",
+              all("Invalid " + price_key in render(r) and "not-a-rate" not in render(r)
+                  and r.get("net_saving") is None and r.get("router_cost") is None for r in invalid)),
+        check(f"{render.__name__}: legacy confirmed calls and coverage boundary",
+              old_report["router_calls"] == 3 and "Older" in render(old_report)
+              and mixed["router_calls"] == 4 and "complete from " + start in render(mixed)
+              and "Older" not in render(priced)),
+        check(f"{render.__name__}: only a failed prompt, sub-cent cost exceeds credit",
+              "Router calls: 1" in render(ledger.report(only)) and "Net extra cost: $0.0005" in render(ledger.report(only))),
+    ]
+
 # v0.6.0 round 2.
 results += [
     check("heuristic: work words in the Task part still count; only Stakes is ignored",

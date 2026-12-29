@@ -32,10 +32,12 @@ INSTRUCTIONS = {
 }
 
 
-def _post(url, body, headers, timeout):
+def _post(url, body, headers, cfg):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", **headers})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    if "_attempt" in cfg:
+        cfg["_attempt"]["sent"] = True
+    with urllib.request.urlopen(req, timeout=cfg["_timeout"]) as resp:
         return json.loads(resp.read().decode())
 
 
@@ -76,7 +78,7 @@ def openai_decisions(task, tiers, cfg):
         body["metadata"] = cfg["_metadata"]
     auth = {"Authorization": f"Bearer {cfg['_api_key']}"} if cfg.get("_api_key") else {}
     headers = {**auth, **cfg.get("_headers", {})}
-    data = _post(f"{base}/v1/decisions", body, headers, cfg["_timeout"])
+    data = _post(f"{base}/v1/decisions", body, headers, cfg)
     answers = {a.get("name"): a for a in data.get("answers", []) if isinstance(a, dict)}
     tier = answers.get("tier", {})
     if tier.get("type") != "choice" or tier.get("choice") not in tiers:
@@ -148,7 +150,7 @@ def openai_questions(task, tiers, cfg):
     if cfg.get("_metadata"):
         body["metadata"] = cfg["_metadata"]
     auth = {"Authorization": f"Bearer {cfg['_api_key']}"} if cfg.get("_api_key") else {}
-    data = _post(f"{base}/v1/decisions", body, {**auth, **cfg.get("_headers", {})}, cfg["_timeout"])
+    data = _post(f"{base}/v1/decisions", body, {**auth, **cfg.get("_headers", {})}, cfg)
     answers = {a.get("name"): a for a in data.get("answers", []) if isinstance(a, dict)}
     yes, confs = {}, []
     for name in QUESTIONS:
@@ -177,7 +179,7 @@ def google_decisions(task, tiers, cfg):
     }
     auth = {"x-goog-api-key": cfg["_api_key"]} if cfg.get("_api_key") else {}
     headers = {**auth, **cfg.get("_headers", {})}
-    data = _post(f"{base}/v1beta/decisions", body, headers, cfg["_timeout"])
+    data = _post(f"{base}/v1beta/decisions", body, headers, cfg)
     answers = data.get("answers") or {}
     tier = answers.get("tier") or {}
     if tier.get("choice") not in tiers:
@@ -186,7 +188,7 @@ def google_decisions(task, tiers, cfg):
                    f"google-decisions:{model}")
 
 
-def run_shell(cmd, timeout, stdin=None, keep_stderr=False):
+def run_shell(cmd, timeout, stdin=None, keep_stderr=False, attempt=None):
     """Run a shell command with a hard timeout that also kills its children (`a; b`, pipes), so a slow
     command never outlives the hook. Returns stdout; raises on timeout or a non-zero exit.
     keep_stderr: on a non-zero exit, the error carries the last line of stderr (`stderr`), so a failing
@@ -196,6 +198,8 @@ def run_shell(cmd, timeout, stdin=None, keep_stderr=False):
     with tempfile.TemporaryFile() if keep_stderr else open(os.devnull, "wb") as errf, \
             subprocess.Popen(cmd, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf,
                              text=True, start_new_session=True) as proc:
+        if attempt is not None:
+            attempt["sent"] = True
         try:
             out, _ = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -226,7 +230,7 @@ def command(task, tiers, cfg):
         # MODEL_PICKER_ROUTER_BUDGET=1 (with enforcement on): the router may weigh the spend. If it does, it answers
         # "budget_applied": true, and model-picker does not step its pick again.
         req["budget"] = cfg["_budget"]
-    out = run_shell(cmd, cfg["_timeout"], json.dumps(req), keep_stderr=True)
+    out = run_shell(cmd, cfg["_timeout"], json.dumps(req), keep_stderr=True, attempt=cfg.get("_attempt"))
     data = json.loads(out)
     if data.get("tier") not in tiers:
         raise ValueError(f"command returned tier {data.get('tier')!r}")

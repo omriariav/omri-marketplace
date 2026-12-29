@@ -1,7 +1,7 @@
 """Local usage ledger for model-picker: decision log, subagent token usage, cost and savings.
 
 Everything stays on this machine in $MODEL_PICKER_STATE_DIR (default ~/.config/model-picker):
-  log.jsonl                 one JSON object per line, {"kind": "decision" | "usage", ...}
+  log.jsonl                 one JSON object per line (decisions, usage, prompts, router calls, ...)
   log.<epoch>.jsonl         rotated files (at 5 MB); the newest KEEP_ROTATED are kept
 
 Prices are Claude API list prices per million tokens from Anthropic's "Which Claude model should
@@ -15,9 +15,11 @@ explicit model would have inherited. A larger model may need fewer tokens for th
 import fcntl
 import html
 import json
+import math
 import os
 import tempfile
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 PRICES = {
@@ -542,6 +544,67 @@ def since_epoch(period, now=None):
     return 0.0 if seconds == 0 else now - seconds
 
 
+def _launch_called(d):
+    if "router_called" in d:
+        return d["router_called"] is True
+    # Older hooks timed key lookup too. Only count evidence of a reply.
+    source = str(d.get("source") or "")
+    return d.get("router_ms") is not None and bool(source) and (
+        not source.startswith("heuristic") or " unsure:" in source or "HTTPError" in source)
+
+
+def _router_price(cfg, calls, credit):
+    """Price all calls at the current rate. Avoid tiny phantom losses at break-even."""
+    key = "MODEL_PICKER_ROUTER_PRICE"
+    price = cost = net = note = None
+    if key not in cfg:
+        note = f"Set {key} in dollars per 1,000 calls to estimate router cost."
+    else:
+        try:
+            raw = str(cfg[key]).strip()
+            rate = Decimal(raw)
+            if "_" in raw or not rate.is_finite() or rate < 0 or not math.isfinite(float(rate)):
+                raise ValueError
+            total = rate * calls / 1000
+            if (rate and not float(rate / 1000)) or not math.isfinite(float(total)):
+                raise ValueError
+            price, cost, net = float(rate), float(total), float(Decimal(str(credit)) - total)
+        except (InvalidOperation, ValueError, OverflowError):
+            note = f"Invalid {key}. Enter a finite, nonnegative number of dollars per 1,000 calls."
+    return {"router_price": price, "router_price_note": note, "router_cost": cost, "net_saving": net}
+
+
+def _router_totals(cfg, recs, credit):
+    """All logged calls, independent of launch deduplication and usable verdicts."""
+    calls = 0
+    legacy = False
+    first_new = None
+    for row in recs:
+        kind = row.get("kind")
+        if kind not in ("decision", "prompt", "router_call"):
+            continue
+        if kind != "router_call" and "router_called" not in row:
+            legacy = True
+            first_new = None
+        elif first_new is None:
+            first_new = row["ts"]
+        if kind == "decision":
+            calls += _launch_called(row)
+            shadow = row.get("shadow")
+            if isinstance(shadow, dict):
+                replied = "tier" in shadow or shadow.get("error") == "HTTPError"
+                calls += shadow.get("called", replied) is True
+        else:  # prompt verdict or a standalone request (failed prompt or manual route)
+            calls += 1
+    coverage = None
+    if legacy:
+        start = "the first updated hook run"
+        if first_new is not None:
+            start = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(first_new))
+        coverage = f"Older logs may omit calls. Counts are complete from {start}. Estimates use recorded calls only."
+    return {"router_calls": calls, "router_coverage": coverage, **_router_price(cfg, calls, credit)}
+
+
 def report(cfg, period="7d", now=None):
     """Aggregate the ledger into a dict (see format_report for the rendered view)."""
     recs = read(cfg, since_epoch(period, now))
@@ -565,8 +628,8 @@ def report(cfg, period="7d", now=None):
     # money; going cheaper saves money but is the risky direction.
     diverged = [d for d in compared if not d["followed"] and d.get("chosen_tier") in RANK and d.get("rec_tier") in RANK]
     stronger = sum(1 for d in diverged if RANK[d["chosen_tier"]] > RANK[d["rec_tier"]])
-    routed = [d for d in dec if d.get("router_ms") is not None]  # the router was actually called
-    router_hits = [d for d in routed if not str(d["source"]).startswith("heuristic")]
+    routed = [d for d in dec if _launch_called(d)]
+    router_hits = [d for d in routed if d.get("source") and not str(d["source"]).startswith("heuristic")]
     latencies = sorted(d["router_ms"] for d in router_hits if isinstance(d.get("router_ms"), (int, float)))
     confidences = [d["confidence"] for d in router_hits if isinstance(d.get("confidence"), (int, float))]
     by_model = {}
@@ -583,6 +646,7 @@ def report(cfg, period="7d", now=None):
         row = by_attr.setdefault(a, {"agents": 0, "saving": 0.0})
         row["agents"] += 1
         row["saving"] += u.get("saving") or 0
+    credit = round(by_attr.get("model-picker", {}).get("saving", 0.0), 4)
     # Spend vs cap (MODEL_PICKER_BUDGET_FILE): only launches checked at 80%+ of the cap can step down.
     near = [d for d in checked if isinstance(d.get("budget"), dict)
             and d["budget"].get("level") in ("near", "high", "over")]
@@ -608,7 +672,8 @@ def report(cfg, period="7d", now=None):
         "went_cheaper": len(diverged) - stronger,
         "launch_tiers": tiers,
         "recommended_tiers": _count(d.get("rec_tier") for d in checked),
-        "router_calls": len(routed),
+        **_router_totals(cfg, recs, credit),
+        "router_launch_calls": len(routed),
         "router_hits": len(router_hits),
         "router_p50_ms": latencies[len(latencies) // 2] if latencies else None,
         "router_avg_conf": round(sum(confidences) / len(confidences), 2) if confidences else None,
@@ -619,7 +684,7 @@ def report(cfg, period="7d", now=None):
         "saving": round(sum(u.get("saving") or 0 for u in use), 4),
         "saving_by_attribution": {k: {"agents": v["agents"], "saving": round(v["saving"], 4)}
                                   for k, v in by_attr.items()},
-        "credited_saving": round(by_attr.get("model-picker", {}).get("saving", 0.0), 4),
+        "credited_saving": credit,
         "local_agents": sum(1 for u in use if u.get("local")),
         "local_calls": len(local_calls),
         "local_input": sum(r.get("input") or 0 for r in local_calls),
@@ -723,17 +788,51 @@ def _budget_line(r):
     return out + "."
 
 
+def _router_line(r):
+    def amount(x):
+        # A single request often costs less than a cent.
+        if round(x, 2) == x:
+            return _money(abs(x))
+        if abs(x) < 0.000001:
+            return f"${abs(x):.6g}"
+        return f"${abs(x):,.6f}".rstrip("0").rstrip(".")
+
+    parts = [f"Router calls: {r['router_calls']}"]
+    if r["router_cost"] is None:
+        parts.append(r["router_price_note"])
+    else:
+        parts.append(f"Estimated router cost: {amount(r['router_cost'])}")
+        net = r["net_saving"]
+        parts.append(f"{'Net extra cost' if net < 0 else 'Net saving'}: {amount(net)}")
+    if r["router_coverage"]:
+        parts.append(r["router_coverage"])
+    return " · ".join(parts)
+
+
+def _router_hits_line(r):
+    hits, calls = r["router_hits"], r["router_launch_calls"]
+    line = f"Usable router replies for launches: {hits}/{calls}"
+    if r["router_p50_ms"] is not None and r["router_avg_conf"] is not None:
+        line += f" (p50 {r['router_p50_ms']} ms, avg confidence {r['router_avg_conf']})"
+    return line
+
+
+def _empty(r):
+    return not (r["launches"] or r["subagents"] or r.get("local_calls") or r["router_calls"] or r.get("denied"))
+
+
 def format_report(r):
     """Render the report as Markdown that survives any renderer: a bold title, bullet lists (never bare
     lines, which Markdown joins into one paragraph), and blank lines around the table."""
     lines = [f"**model-picker report ({r['period']})**", ""]
-    if not r["launches"] and not r["subagents"] and not r.get("local_calls") and not r.get("prompts_routed"):
+    if _empty(r):
         return "\n".join(lines + ["No launches logged yet. The ledger fills as agents launch "
-                                  "(`MODEL_PICKER_LOG` must not be `0`)."])
+                                  "(`MODEL_PICKER_LOG` must not be `0`).", "", f"- {_router_line(r)}"])
     tiers = ", ".join(f"{k} {v}" for k, v in sorted(r["launch_tiers"].items(), key=lambda kv: -kv[1]))
     if r["by_model"]:
         label, amount, note, _ = _headline(r)
-        lines += [f"**{label}: {amount}**. {note}", f"- {_total_line(r)}", ""]
+        lines += [f"**{label}: {amount}**. {note}", f"- {_total_line(r)}"]
+    lines += [f"- {_router_line(r)}", ""]
     lines += [
         f"- Launches: {r['launches']} ({r['checked']} checked, {r['skipped']} skipped as fork/pinned/built-in"
         + (f"; {r['denied']} denied in enforce mode and retried" if r.get("denied") else "") + ")",
@@ -743,9 +842,8 @@ def format_report(r):
         + (f"; {r['user_picks']} more used the model you asked for" if r.get("user_picks") else ""),
         f"- Launch models: {tiers or 'n/a'}",
     ]
-    if r["router_calls"]:
-        lines.append(f"- Router: {r['router_hits']}/{r['router_calls']} answered by the decisions API "
-                     f"(p50 {r['router_p50_ms']} ms, avg confidence {r['router_avg_conf']}); rest by heuristic")
+    if r["router_launch_calls"]:
+        lines.append(f"- {_router_hits_line(r)}")
     if r["by_model"]:
         lines += ["", "| Model | Agents | Input | Output | Cache read | Cost | At session model | Saved |",
                   "|---|---:|---:|---:|---:|---:|---:|---:|"]
@@ -839,14 +937,16 @@ def format_html(r, generated=None):
             f"<title>model-picker report ({e(r['period'])})</title><style>{_CSS}</style></head><body><main>"
             f"<h1>model-picker report</h1><p class=sub>Period: {e(r['period'])} · generated {e(when)} · "
             f"from the local ledger</p>")
-    if not r["launches"] and not r["subagents"] and not r.get("local_calls") and not r.get("prompts_routed"):
-        return head + "<p>No launches logged yet. The ledger fills as agents launch.</p></main></body></html>"
+    router = f"<p>{e(_router_line(r))}</p>"
+    if _empty(r):
+        return head + "<p>No launches logged yet. The ledger fills as agents launch.</p>" + router + "</main></body></html>"
     attr = r.get("saving_by_attribution") or {}
     out = [head]
     if r["by_model"]:
         label, amount, note, good = _headline(r)
         out.append(f"<div class='tile hero{' good' if good else ''}'><div class=k>{e(label)}</div>"
                    f"<div class=v>{e(amount)}</div><div class=n>{e(note)}</div></div>")
+    out.append(router)
     tiles = [
         ("Subagent spend", _money(r["cost"]), f"{r['subagents']} subagent(s)", ""),
         ("At the session model", _money(r["baseline_cost"]),
@@ -906,9 +1006,8 @@ def format_html(r, generated=None):
     facts = [f"Launches: {r['launches']} ({r['checked']} checked, {r['skipped']} skipped as fork/pinned/built-in"
              + (f"; {r['denied']} denied in enforce mode" if r.get("denied") else "") + ")",
              f"Explicit model: {r['explicit']}/{r['checked']} ({_pct(r['explicit'], r['checked'])})"]
-    if r["router_calls"]:
-        facts.append(f"Router: {r['router_hits']}/{r['router_calls']} answered by the decisions API "
-                     f"(p50 {r['router_p50_ms']} ms, avg confidence {r['router_avg_conf']}); rest by heuristic")
+    if r["router_launch_calls"]:
+        facts.append(_router_hits_line(r))
     if r["local_agents"]:
         facts.append(f"{r['local_agents']} subagent(s) ran on a local model, counted at $0")
     if r.get("budget_near"):

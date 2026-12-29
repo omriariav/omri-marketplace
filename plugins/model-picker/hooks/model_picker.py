@@ -51,8 +51,10 @@ keys at $MODEL_PICKER_CONFIG (default ~/.config/model-picker/config.json):
                                  nothing; 1 = step recommendations down near the cap (floors and asks still win)
   MODEL_PICKER_BUDGET_MAX_AGE    minutes (default 15): an older spend file is no signal
   MODEL_PICKER_SEATS             external seats besides the Claude tiers ("local:<model>", "cli:<name>:<model>";
-                                 JSON array or comma-separated; unset = off). Shadow only: each checked launch
-                                 gets a `seat_shadow` ledger line; recommendations don't change (see seats.py)
+                                 JSON array or comma-separated; unset = off). Shadow only: a checked launch
+                                 that sets no model can get a `seat_shadow` ledger line; recommendations
+                                 don't change (see seats.py)
+  MODEL_PICKER_SEATS_SAMPLE      shadow 1 in N of those launches (default 5; 1 = every one; 0 = shadow off)
   MODEL_PICKER_CARDS             model-card file (default: cards.json next to the config file)
   MODEL_PICKER_ROUTING           static routing file, task kind -> seat (default: routing.json next to the config)
   MODEL_PICKER_ROUTER_BUDGET     0 (default) | 1   with MODEL_PICKER_BUDGET_ENFORCE=1, at 80%+ of the cap, a
@@ -1275,20 +1277,51 @@ def log_decision(cfg, payload, inp, outcome, chosen=None, rec=None, session_mode
 # The launch hook only hands the job to a detached process and goes on, so seats can neither change what it
 # prints, delay it for a router call, nor fail it.
 SEAT_SHADOW_ALARM = 30  # seconds; backstop so the detached process never lingers
+SEAT_SAMPLE_DEFAULT = 5
+
+
+def seat_sample(cfg):
+    """(N, warning) from MODEL_PICKER_SEATS_SAMPLE: shadow 1 in N eligible launches; 0 = off."""
+    raw = cfg.get("MODEL_PICKER_SEATS_SAMPLE")
+    if raw is None or raw == "":
+        return SEAT_SAMPLE_DEFAULT, None
+    try:
+        n = int(str(raw).strip())
+        if n >= 0:
+            return n, None
+    except ValueError:
+        pass
+    return SEAT_SAMPLE_DEFAULT, (f"MODEL_PICKER_SEATS_SAMPLE={str(raw)[:40]!r} is not a whole number of 0 or more; "
+                                 f"using {SEAT_SAMPLE_DEFAULT}")
+
+
+def seat_sampled(cfg, payload, inp):
+    """Whether this launch is one of the 1 in N. The same launch always gets the same answer: a hash of the
+    session and tool-use ids (of the task text where a host sends no tool-use id)."""
+    n = seat_sample(cfg)[0]
+    if n <= 1:
+        return n == 1
+    launch = payload.get("tool_use_id") or f"{inp.get('description')}\n{inp.get('prompt')}"
+    digest = hashlib.sha256(f"{payload.get('session_id')}\n{launch}".encode("utf-8", "replace")).digest()
+    return int.from_bytes(digest[:8], "big") % n == 0
 
 
 def spawn_seat_shadow(cfg, payload, inp, outcome, model, rec):
-    """Start the seat shadow for one checked launch. No seats configured (or no ledger): does nothing."""
-    if not cfg.get("MODEL_PICKER_SEATS") or outcome == "denied" or not ledger.logging_enabled(cfg):
+    """Start the seat shadow for one checked launch. Does nothing with no seats configured (or no ledger), for
+    a launch that sets a model, and for launches outside the sample. A launch denied for setting no model is
+    eligible: in enforce mode its retry sets one, so this is the only time it can be shadowed."""
+    if not cfg.get("MODEL_PICKER_SEATS") or model or not ledger.logging_enabled(cfg):
         return
     try:
+        if not seat_sampled(cfg, payload, inp):
+            return
         agent_type = str(inp.get("subagent_type") or "")
         desc = str(inp.get("description") or inp.get("name") or "")
         job = {
             "record": {"session": payload.get("session_id"), "tool_use_id": payload.get("tool_use_id"),
                        "agent_type": agent_type or "general-purpose", "description": _short(desc),
-                       "outcome": outcome, "chosen": model, "rec_tier": rec["tier"], "rec_effort": rec["effort"],
-                       "rec_source": rec["source"]},
+                       "outcome": outcome, "rec_tier": rec["tier"], "rec_effort": rec["effort"],
+                       "rec_source": rec["source"], "sample": seat_sample(cfg)[0]},
             "task": task_text(inp, cfg),  # the same text, at the same privacy level, as the live router gets
             "match": f"{desc[:300]} {agent_type[:100]}",  # what MODEL_PICKER_FLOORS matches too
         }
@@ -1304,6 +1337,7 @@ def spawn_seat_shadow(cfg, payload, inp, outcome, model, rec):
 def seat_setup(cfg):
     """(seat names, cards, routes, warnings, tiers) as configured now."""
     names, warnings = seats.configured(cfg)
+    warnings += [w for w in [seat_sample(cfg)[1]] if w]
     folder = config_path().parent
     cards, more = seats.load_cards(seats.file_path(cfg, "MODEL_PICKER_CARDS", folder, "cards.json"))
     warnings += more
@@ -1388,7 +1422,10 @@ def seat_check(cfg):
     if not cfg.get("MODEL_PICKER_SEATS"):
         return "No seats configured (MODEL_PICKER_SEATS is unset): nothing is shadowed."
     names, cards, routes, warnings, tiers = seat_setup(cfg)
-    lines = ["Seats (shadow only; recommendations don't change):"]
+    n = seat_sample(cfg)[0]
+    share = "off (MODEL_PICKER_SEATS_SAMPLE=0)" if not n else \
+        f"1 in {n} of the launches that set no model" if n > 1 else "every launch that sets no model"
+    lines = [f"Shadowed: {share}", "Seats (shadow only; recommendations don't change):"]
     lines += [f"  {n}: {seats.describe(cards[n]) if n in cards else 'no card'}" for n in names]
     lines.append(f"Claude tiers offered beside them: {', '.join(tiers)}")
     lines.append("Routes: " + (", ".join(f'"{pat}" -> {choice}' for _, pat, choice in routes) or "none"))

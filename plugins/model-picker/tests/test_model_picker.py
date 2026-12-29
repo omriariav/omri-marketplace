@@ -2771,7 +2771,7 @@ cards_file.write_text(json.dumps({"cards": [
 routing_file = seat_dir / "routing.json"
 routing_file.write_text(json.dumps({"summar": SEAT, "review": CLI_SEAT, "audit": "cli:not:configured"}))
 SEATS_ON = {"MODEL_PICKER_SEATS": f"{SEAT},{CLI_SEAT}", "MODEL_PICKER_CARDS": str(cards_file),
-            "MODEL_PICKER_ROUTING": str(routing_file)}
+            "MODEL_PICKER_ROUTING": str(routing_file), "MODEL_PICKER_SEATS_SAMPLE": "1"}
 
 
 def seat_run(payload, mode="advise", env=None, expect=1):
@@ -2817,7 +2817,7 @@ results += [
     check("seats: exactly one shadow line, beside the decision line",
           len(on_sh) == 1 and sum(r["kind"] == "decision" for r in on_all) == 1),
     check("seats: the line holds the recommendation and the static pick; no router means no router pick",
-          line.get("rec_tier") == "haiku" and line.get("rec_source") == "heuristic" and line.get("chosen") is None
+          line.get("rec_tier") == "haiku" and line.get("rec_source") == "heuristic" and line.get("sample") == 1
           and line.get("static") == {"pick": SEAT, "rule": "summar", "company_data": True}
           and line.get("router") == {"skipped": "no router configured"} and line.get("router_called") is False
           and line.get("seats") == [SEAT, CLI_SEAT]),
@@ -2826,16 +2826,48 @@ results += [
     check("seats: the prompt never reaches the ledger", "SEAT-SECRET-PROMPT" not in json.dumps(on_all)),
 ]
 
-for mode, payload, label in (("enforce", EXPLICIT, "explicit model, enforce"), ("advise", EXPLICIT, "explicit model")):
-    base, _, _ = seat_run(payload, mode, expect=0)
-    got, sh, _ = seat_run(payload, mode, SEATS_ON)
-    results.append(check(f"seats: {label} -> same output, one line",
-                         got == base and one(sh).get("chosen") == "opus" and one(sh)["static"]["pick"] == CLI_SEAT
-                         and one(sh)["static"]["company_data"] is False))
+for mode, label in (("enforce", "explicit model, enforce"), ("advise", "explicit model")):
+    base, _, _ = seat_run(EXPLICIT, mode, expect=0)
+    got, sh, _ = seat_run(EXPLICIT, mode, SEATS_ON, expect=0)
+    results.append(check(f"seats: {label} -> same output, never shadowed", got == base and sh == []))
+got, sh, _ = seat_run(agent(description="Review the diff", prompt="x"), env=SEATS_ON)
+results.append(check("seats: a route to a seat that may not receive company data says so",
+                     one(sh)["static"] == {"pick": CLI_SEAT, "rule": "review", "company_data": False}))
 base, _, _ = seat_run(MISSING, "enforce", expect=0)
-got, sh, _ = seat_run(MISSING, "enforce", SEATS_ON, expect=0)
-results.append(check("seats: a denied launch -> same denial, no line (the retry gets one)",
-                     got == base and '"deny"' in got and sh == []))
+got, sh, _ = seat_run(MISSING, "enforce", SEATS_ON)
+results.append(check("seats: a launch denied for no model -> same denial, one line (its retry names a model)",
+                     got == base and '"deny"' in got and one(sh).get("outcome") == "denied"))
+
+# sampling: 1 in N, the same launch always the same answer
+ids = [{"session_id": "s1", "tool_use_id": f"toolu_{i}"} for i in range(1000)]
+picks = {n: [mp.seat_sampled({"MODEL_PICKER_SEATS_SAMPLE": n}, p, {}) for p in ids] for n in ("5", 5, "1", "0", 0)}
+dflt = [mp.seat_sampled({}, p, {}) for p in ids]
+results += [
+    check("seats sample: default is 1 in 5", dflt == picks["5"] == picks[5] and 150 < sum(dflt) < 250),
+    check("seats sample: deterministic per launch, and depends on the session",
+          dflt == [mp.seat_sampled({}, p, {}) for p in ids]
+          and dflt != [mp.seat_sampled({}, {**p, "session_id": "s2"}, {}) for p in ids]),
+    check("seats sample: 1 = every launch, 0 = none",
+          all(picks["1"]) and not any(picks["0"]) and not any(picks[0])),
+    check("seats sample: a bad value means the default, with a warning",
+          all(mp.seat_sample({"MODEL_PICKER_SEATS_SAMPLE": v})[0] == 5
+              and mp.seat_sample({"MODEL_PICKER_SEATS_SAMPLE": v})[1] for v in ("x", "-1", "2.5", True, [1]))),
+    check("seats sample: without a tool-use id the task text picks",
+          0 < sum(mp.seat_sampled({}, {"session_id": "s"}, {"description": f"task {i}"}) for i in range(200)) < 200),
+]
+inside = {**MISSING, **ids[dflt.index(True)]}
+outside = {**MISSING, **ids[dflt.index(False)]}
+NO_SAMPLE = {k: v for k, v in SEATS_ON.items() if k != "MODEL_PICKER_SEATS_SAMPLE"}
+got_in, sh_in, _ = seat_run(inside, env=NO_SAMPLE)
+got_in2, sh_in2, _ = seat_run(inside, env=NO_SAMPLE)
+got_out, sh_out, _ = seat_run(outside, env=NO_SAMPLE, expect=0)
+got_zero, sh_zero, _ = seat_run(inside, env={**SEATS_ON, "MODEL_PICKER_SEATS_SAMPLE": "0"}, expect=0)
+results += [
+    check("seats sample: a sampled launch gets its line, every time",
+          got_in == got_in2 == GOLDEN and one(sh_in).get("sample") == 5 and len(sh_in2) == 1),
+    check("seats sample: a launch outside the sample gets none", got_out == GOLDEN and sh_out == []),
+    check("seats sample: 0 turns the shadow off", got_zero == GOLDEN and sh_zero == []),
+]
 for label, payload, mode, extra in (
         ("skipped agent type", agent(subagent_type="fork", prompt="x"), "advise", {}),
         ("mode off", MISSING, "off", {}),
@@ -2872,7 +2904,7 @@ got, sh, _ = seat_run(MISSING, env={**SEATS_ON, "MODEL_PICKER_ROUTING": str(bad)
 results.append(check("seats: a bad route entry, price or router header still leaves one line with what worked",
                      one(sh).get("static", {}).get("pick") == SEAT and one(sh)["router"] == {"error": "JSONDecodeError"}
                      and one(sh)["router_called"] is False and "error" not in one(sh)))
-got, sh, _ = seat_run(MISSING, env={"MODEL_PICKER_SEATS": "[oops"})
+got, sh, _ = seat_run(MISSING, env={"MODEL_PICKER_SEATS": "[oops", "MODEL_PICKER_SEATS_SAMPLE": "1"})
 results.append(check("seats: a bad MODEL_PICKER_SEATS -> same output, a warning",
                      got == GOLDEN and "JSON array" in str(one(sh).get("warnings"))))
 
@@ -2927,7 +2959,7 @@ slow_state = tempfile.mkdtemp(prefix="model-picker-seat-slow-")
 e.update({"MODEL_PICKER_CONFIG": "/nonexistent/model-picker.json", "MODEL_PICKER_STATE_DIR": slow_state, **CMD,
           **SEATS_ON})
 subprocess.run([sys.executable, "-I", str(HOOK), "pretool", str(ROOT)], capture_output=True, env=e, timeout=30,
-               input=json.dumps(agent(description="SLOW seat call", model="opus")), text=True)
+               input=json.dumps(agent(description="SLOW seat call")), text=True)
 took = time.monotonic() - started
 while time.monotonic() - started < 10 and not any(r["kind"] == "seat_shadow" for r in
                                                   ledger.read({"MODEL_PICKER_STATE_DIR": slow_state})):
@@ -2935,7 +2967,7 @@ while time.monotonic() - started < 10 and not any(r["kind"] == "seat_shadow" for
 results.append(check("seats: the launch hook does not wait for a slow seat router call",
                      took < 1.8 and any(r["kind"] == "seat_shadow" for r in
                                         ledger.read({"MODEL_PICKER_STATE_DIR": slow_state}))))
-got, sh, _ = seat_run(agent(description="SEATFAIL", model="opus"), env={**OA, **SEATS_ON})
+got, sh, _ = seat_run(agent(description="SEATFAIL"), env={**OA, **SEATS_ON})
 results.append(check("seats: an HTTP error is logged, counted as a call",
                      one(sh)["router"] == {"error": "HTTPError"} and one(sh)["router_called"] is True))
 

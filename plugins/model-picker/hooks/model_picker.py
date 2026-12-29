@@ -1483,7 +1483,8 @@ def handle_agent(payload, mode, cfg):
             emit(system=note)
         elif below:
             rules = rec.get("floor_rules") or []
-            named = f"rule{'s' if len(rules) > 1 else ''} {', '.join(f'"{r}"' for r in rules)}" if rules else "rule"
+            quoted = ", ".join(f'"{r}"' for r in rules)
+            named = f"rule{'s' if len(rules) > 1 else ''} {quoted}" if rules else "rule"
             emit(context=f"model-picker: this `{label}` launch matches your MODEL_PICKER_FLOORS {named} (at least {below}); it was "
                          f"launched on {chosen}{f' at {launch_effort} effort' if launch_effort else ' with no effort set'}. "
                          "Use at least that for similar launches.", system=note)

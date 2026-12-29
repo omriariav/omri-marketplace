@@ -3,6 +3,7 @@
 import json
 import re
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -2968,6 +2969,24 @@ results += [
           not _raises(lambda: mp.spawn_seat_shadow({"MODEL_PICKER_SEATS": SEAT, "MODEL_PICKER_STATE_DIR": STATE},
                                                    {}, {"prompt": "x"}, "missing", None, {}))),
 ]
+
+# --- the hooks must compile on old Pythons -------------------------------------
+def _oldest_python():
+    """The system or a 3.9 interpreter when there is a working one, else the one running the tests."""
+    for exe in (shutil.which("python3.9"), "/usr/bin/python3"):
+        if exe and os.path.exists(exe) and subprocess.run([exe, "-c", "pass"], capture_output=True).returncode == 0:
+            return exe
+    return sys.executable
+
+
+_sources = [str(p) for d in ("hooks", "mcp") for p in sorted((ROOT / d).glob("*.py"))]
+_compiled = subprocess.run([_oldest_python(), "-I", "-c", "import sys\n"
+                            "for f in sys.argv[1:]:\n    compile(open(f, encoding='utf-8').read(), f, 'exec')",
+                            *_sources], capture_output=True, text=True)
+results.append(check(f"hooks and server compile on the oldest Python here ({_oldest_python()})",
+                     len(_sources) >= 6 and _compiled.returncode == 0))
+if _compiled.returncode:
+    print(_compiled.stderr)
 
 print(f"\n{sum(results)}/{len(results)} passed")
 sys.exit(0 if all(results) else 1)

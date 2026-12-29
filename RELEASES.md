@@ -6,6 +6,7 @@
 - **Shadow mode only.** Recommendations don't change and no seat is ever run. Each checked launch adds one `seat_shadow` line to the ledger: the actual recommendation, your routing file's pick and the router's pick. `python3 hooks/model_picker.py seats` checks your files.
 - **With a router configured, seats add one router call per checked launch.** It runs in the background and counts toward router calls and cost in the report. It sends your card text to the router. A `command` router receives this call with `"mode": "seats"` and must answer `{"choice": ...}`.
 - With no seats configured, nothing changes.
+- **Fix: the hooks run on Python 3.9 again.** Since v0.6.1 a line in the launch hook needed Python 3.12, so on an older `python3` (such as the macOS system one) the model-picker hooks exited without doing anything. After updating, those machines start getting launch checks and recommendations.
 
 ## whts v0.4.0 (2026-12-29)
 

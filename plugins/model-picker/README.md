@@ -281,7 +281,7 @@ This format is unofficial: Ollama PR #18687 shows the `to=user` channel, but Met
 
 Claude Code sends every request to one Anthropic-format endpoint, so beyond `ask_local` a local model is reached either through a gateway that routes by model name (set `ANTHROPIC_BASE_URL` to the gateway and `ANTHROPIC_DEFAULT_HAIKU_MODEL` to the local model's name, so `model: haiku` runs locally) or through an MCP tool that wraps the local server. Set `MODEL_PICKER_LOCAL_HINT` to describe whichever you use. The session rules and `/model-picker:model-picker` then offer `local` for pure text work on text already in hand (summarize, classify, extract, translate); agent launches and workflow steps are never routed to it, since a local model has no tools.
 
-Tests: `python3 plugins/model-picker/tests/test_model_picker.py`. Requires `python3` (stdlib only); hooks exit silently without it.
+Tests: `python3 plugins/model-picker/tests/test_model_picker.py`. Requires `python3` 3.9 or newer (stdlib only); hooks exit silently without it.
 
 ## You asked for it
 

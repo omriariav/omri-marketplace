@@ -27,9 +27,12 @@ Show the output as-is; it is already a short summary plus a Markdown table. It e
 don't claim it opened if that line says it could not. Leave out `--open` if the user asked for text only. Then add at most two
 lines of your own:
 
-1. The saving to quote is **Saved by model-picker** (the first line after the title), not the total difference. If that line reads **Extra cost of model-picker's picks**, say that following it cost more than the session model, because it recommended stronger models. The total also
-   counts agents whose own definition already picked a cheap model, which would have saved money
-   with or without model-picker, so quoting it overstates the plugin.
+1. Quote **Net saving** or **Net extra cost** when available. The report subtracts estimated
+   router cost from the saving credited to model-picker. Mention any warning about older logs
+   missing calls. If the price is missing or invalid, quote **Saved by model-picker** or
+   **Extra cost of model-picker's picks** as the amount before router costs. Leave the net
+   unknown. The user can set `MODEL_PICKER_ROUTER_PRICE` in dollars per 1,000 requests.
+   Never assume a price. The total difference includes other agents' own model choices.
 2. The single most useful observation, for example "8 of 11 launches without a model inherited opus;
    setting haiku on the search agents would have saved most of the remaining spend". If
    `Followed recommendation` is under 50%, or many launches had no explicit model, make that the

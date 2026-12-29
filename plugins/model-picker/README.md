@@ -34,6 +34,7 @@ Set as environment variables (for example in `settings.json` → `env`), or as t
 | `MODEL_PICKER_INJECT` | `0` skips the SessionStart injection. | `1` |
 | `MODEL_PICKER_LOCAL_HINT` | Turns on the `local` tier. Text telling Claude how to reach the local model. | unset |
 | `MODEL_PICKER_ROUTER` | `heuristic`, `openai-decisions`, `google-decisions`, `command` | `heuristic` |
+| `MODEL_PICKER_ROUTER_PRICE` | Your router's price in US dollars per 1,000 requests. Use `0` for a free router. The report applies this rate to the whole period. | unset |
 | `MODEL_PICKER_ROUTER_URL` | Base URL. Point `openai-decisions` at any LiteLLM gateway that serves `/v1/decisions`. | vendor URL |
 | `MODEL_PICKER_ROUTER_MODEL` | Decision model | `gpt-6-luna` / `gemini-decision-1` |
 | `MODEL_PICKER_ROUTER_API_KEY_ENV` | Name of the env var that holds the key; `none` sends no auth header (gateways on a private network) | `OPENAI_API_KEY` / `GEMINI_API_KEY` |
@@ -160,6 +161,12 @@ Every checked launch and every finished subagent is appended to a local ledger, 
 
 Rotated files are kept as `log.<epoch>.jsonl` (newest 10); writes are serialized with a file lock, so parallel subagents never interleave or lose lines. A subagent resumed and stopped again is counted once (its latest, cumulative usage); a launch denied in `enforce` mode and retried counts once.
 
+**Router cost.** Set `MODEL_PICKER_ROUTER_PRICE` in the environment or config file to the number of dollars you pay per 1,000 calls. The report subtracts the estimated cost of recorded requests from the saving credited to model-picker. With a missing or invalid price, it shows the count and how to set the price, leaving cost and net saving unknown. Changing the price affects reports only.
+
+Each launch request counts, even if the hook denies the launch. Each routed prompt and manual `route` request counts too. Shadow mode sends all the yes/no questions together in one additional request. A router command counts once when it starts. Failed replies and timeouts after dispatch can still incur charges, so the estimate includes them. Confirmed connection failures, key lookups, paused or skipped requests, keyword picks and `ask_local` calls add nothing. The launch reply rate covers only primary requests for launches that went ahead.
+
+Older logs can confirm some calls but missed others, including failed prompt requests. For mixed logs the report shows when complete counting begins. The new accounting adds flags to existing records and stores only a timestamp and event type for failed prompts and manual requests.
+
 `/model-picker:report 7d` (or `today`, `24h`, `30d`, `all`; `--json` for raw numbers) prints the summary below and opens the same numbers as an HTML page (`~/.config/model-picker/report.html`: one self-contained, owner-only file with no network requests, in light or dark mode):
 
 ```markdown
@@ -167,12 +174,13 @@ Rotated files are kept as `log.<epoch>.jsonl` (newest 10); writes are serialized
 
 **Saved by model-picker: $3.94**. 13 agent(s) followed its recommendation. At this pace, about $17 a month.
 - Total difference vs the session model: $5.20 (77% of $6.73), including your rules, agent definitions and own picks; the breakdown below the table says who gets credit.
+- Router calls: 17 · Set MODEL_PICKER_ROUTER_PRICE in dollars per 1,000 calls to estimate router cost.
 
 - Launches: 23 (19 checked, 4 skipped as fork/pinned/built-in)
 - Explicit model: 17/19 (89%)
 - Followed recommendation: 14/17 (82%)
 - Launch models: haiku 11, sonnet 5, opus 3
-- Router: 16/17 answered by the decisions API (p50 720 ms, avg confidence 0.9); rest by heuristic
+- Usable router replies for launches: 16/17 (p50 720 ms, avg confidence 0.9)
 
 | Model | Agents | Input | Output | Cache read | Cost | At session model | Saved |
 |---|---:|---:|---:|---:|---:|---:|---:|

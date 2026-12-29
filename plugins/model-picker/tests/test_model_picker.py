@@ -1646,6 +1646,102 @@ results += [
 
 # v0.4.9: "you asked for" a model or effort in the prompt.
 da = mp.detect_ask
+# Issue #60: distinguish a request from its context and from pasted instructions.
+ask_examples = [
+    ("use opus to review the haiku generator", "opus", None),
+    ("Use opus. Haiku missed the bug last time.", "opus", None),
+    ("use opus to fix haiku.py", "opus", None),
+    ("use sonnet. opus is overkill", "sonnet", None),
+    ("use opus, no haiku", "opus", None),
+    ("use opus, haiku is too weak", "opus", None),
+    ("use opus to fix the model-picker hook", "opus", None),
+    ("Steps:\n    1. use opus for the review", "opus", None),
+    ("Steps:\n\t- use sonnet for the review", "sonnet", None),
+    ("stop the server and use opus", "opus", None),
+    ("Don't add tests and use opus", "opus", None),
+    ("Can you run the search on haiku?", "haiku", None),
+    ("Could you please use sonnet for this?", "sonnet", None),
+    ("use opus, high effort", "opus", "high"),
+    ("use opus (high effort)", "opus", "high"),
+    ("When you're done, use opus to review the diff.", "opus", None),
+    ("When the tests pass, launch a sonnet agent to write the docs", "sonnet", None),
+    ("Where possible use haiku", "haiku", None),
+    ("What I want: use opus", "opus", None),
+    ("How I'd do it: use opus for the review", "opus", None),
+    ("Will need a careful review, so use opus", "opus", None),
+    ("Can't reproduce this locally, use opus to debug", "opus", None),
+    ("Would be nice to finish today, so run it on haiku", "haiku", None),
+    ("Does not compile, use opus to fix it", "opus", None),
+    ("Should be easy, use haiku", "haiku", None),
+    ("Why not, use opus", "opus", None),
+    ("use anthropic/claude-opus-4", "opus", None),
+    ("use opus/high", "opus", None),
+    ("do it on opus", "opus", None),
+    ("Do it with opus", "opus", None),
+    ("- do it on opus", "opus", None),
+    ("Fix the bug. Do it on opus.", "opus", None),
+    ("do it using sonnet", "sonnet", None),
+    ("Do it on haiku please", "haiku", None),
+    ("Do it with high effort", None, "high"),
+    ("no need to wait for the build so use opus", "opus", None),
+    ("The build is not reproducible on my laptop so use opus", "opus", None),
+    ("I never got a clean run locally so use opus", "opus", None),
+    ("it isn't working on the small model so use opus", "opus", None),
+    ("we can't afford another miss here so use opus", "opus", None),
+    ("The build failed, go ahead and use opus", "opus", None),
+]
+for example, tier, effort in ask_examples:
+    results.append(check(f"ask: instruction {example!r}", da(example) == {"tier": tier, "effort": effort}))
+for example in (
+    "● I'll launch an opus agent to review this.", "Would you use opus vs. the default here?",
+    "Should I use opus for this", "Note: use opus", "Should I use opus vs. the default?",
+    "Can you use opus or haiku?", "Would you use opus VS. the default here?",
+    "    use opus", "\tuse opus", "Steps:\n    1. > use opus", "    - [model-picker] use opus",
+    "⏺ use opus", "│ model-picker: use opus", "model-picker: use opus (high effort)",
+    "Use opus. Use sonnet.", "use opus, haiku or sonnet", "use opus vs the sonnet model",
+    "use opus or a haiku", "use opus, haiku is also fine", "Which would you use vs. opus?",
+    "don't try and use opus", "please don't go and use opus", "use opus or haiku, high effort",
+    "use opus\nor haiku", "use opus vs. sonnet",
+    "use haiku.py", "run scripts/opus", "stop using opus", "don't use opus (high effort)",
+    "a fix, high effort", "review (high effort)", "stop the server and don't use opus",
+    "I don't want you to go and use opus", "I don't want you to try and use opus",
+    "don't just go and use opus", "don't ever go and use opus", "never go ahead and use opus",
+    "please don't go off and use opus", "you shouldn't just go and use opus",
+    "stop the server and use no opus", "don't add tests and do not use opus",
+    "UserPromptSubmit says: [model-picker] Explore ran on claude-opus-4-5 at high effort · 12K tokens",
+    "PreToolUse:Agent says: model-picker: this Explore launch is on opus; the spend-aware pick is …",
+    "Can you start by explaining why opus is slower?", "Should we use opus for this",
+    "use opus/high.py", "use opus/high/notes", "run scripts/anthropic/claude-opus-4",
+    "Do I use opus", "Do we use opus", "Do you use opus", "How do I use opus",
+    "Does it use opus", "Do it on opus?", "I don't want you to stop the server and use opus",
+    "I don't want you to go ahead and use opus", "I don't want you to go ahead and use sonnet",
+):
+    results.append(check(f"ask: no instruction {example!r}", da(example) is None))
+results.append(check("ask: discarded lines and retained text both have scan limits",
+                     da(">" + "“" * 20000 + "\nuse opus") is None and da("x" * 2000 + ". use opus") is None))
+
+ask_state = {**fresh_state(), **FAKE_ROUTER("haiku", 0.9), "MODEL_PICKER_ROUTER_ON_EXPLICIT": "1"}
+prompt_hook("    1. use opus (high effort)", ask_state, session="list")
+run({**agent(description="review", model="sonnet"), "session_id": "list"}, env=ask_state)
+list_row = next(r for r in ledger.read(ask_state) if r.get("kind") == "decision")
+results.append(check("ask: nested request is remembered without changing the chosen or recommended tier",
+                     mp.current_ask(ask_state, "list") == {"tier": "opus", "effort": "high"}
+                     and list_row["chosen_tier"] == "sonnet" and list_row["rec_tier"] == "haiku"
+                     and not list_row.get("user_pick")))
+prompt_hook("\tuse opus", ask_state, session="list")
+results.append(check("ask: an indented code line clears the previous label",
+                     mp.current_ask(ask_state, "list") is None))
+for prompt, expected in (("I don't want you to go and use opus", False),
+                         ("do it on opus", True),
+                         ("When you're done, use opus to review the diff.", True)):
+    prompt_hook(prompt, ask_state, session="review")
+    advice = run({**agent(description="search files", model="opus"), "session_id": "review"}, env=ask_state)
+    row = ledger.read(ask_state)[-1]
+    results.append(check(f"ask: label and advice on {prompt!r}",
+                         bool(mp.current_ask(ask_state, "review")) == expected
+                         and bool(row.get("user_pick")) == expected and (advice is None) == expected
+                         and row["chosen_tier"] == "opus" and row["rec_tier"] == "haiku"))
+
 # A closing quote at the end reveals how far each opener can scan without a timing threshold.
 for opener, closer in (("“", "”"), ("‘", "’")):
     unmatched = opener * 20000

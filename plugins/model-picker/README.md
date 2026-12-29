@@ -247,8 +247,12 @@ When your prompt names a model or effort (`run the search on haiku`, `use opus a
 - When the router's prompt line is shown (`MODEL_PICKER_PROMPT_ROUTE`), it ends `· you asked for opus`. With `1` that line appears only at natural breaks; launches are labeled either way.
 - Launches on anything else are judged as usual. An ask that names only an effort is shown on the prompt line but doesn't mark launches.
 
-Detection is deliberately narrow: a model after a verb (use, run, launch, spawn, start, switch to, go with, try, pick, do), as a name (`use opus`, `run it on haiku`) or as `a/the <model> agent`; `<level> effort` after use/run/at/with/on, `effort: <level>`, `set effort to <level>`. It skips questions, negations (`don't`/`can't`/`won't use opus`), code, double and curly quotes, quoted and indented lines and pasted model-picker output, and gives up when any second model is named (`use haiku vs opus`). When curly quotes of the same kind nest, the inner pair can leave the outer text visible to the detector.
+Detection looks for a request such as `use opus`, `spawn a sonnet agent` or `Can you run the search on haiku?`. Nested Markdown list items count too. You can give effort with the model (`use opus, high effort` or `use opus (high effort)`) or separately (`run it with high effort`, `effort: low`, `set effort to max`).
 
-If model-picker misses a request such as `Can you run this on haiku?`, the launch loses the `your call` label. It can count toward the follow rate and trigger a line of advice. With `MODEL_PICKER_BUDGET_ENFORCE=1`, the recommendation may also drop to a cheaper model or lower effort near the cap. The model you launch stays the same.
+The detector treats `use opus to fix haiku.py` and `Use opus. Haiku missed the bug last time.` as requests for Opus. Comparisons such as `use haiku vs opus` and conflicting requests get no model label. A separate task can follow a negation, as in `Don't add tests and use opus`. A phrase like `don't just go and use opus` stays negated.
+
+The detector skips advice questions like `Should I use opus`, code, quoted lines, double and curly quotes, assistant lines marked with `●` or `⏺`, and hook output marked with `[model-picker]` or `model-picker:`. Nested curly quotes of the same kind can leave the outer text visible.
+
+If model-picker misses a request, the launch loses the `your call` label. It can count toward the follow rate and trigger a line of advice. With `MODEL_PICKER_BUDGET_ENFORCE=1`, the recommendation may also drop to a cheaper model or lower effort near the cap. The model you launch stays the same.
 
 The ask lasts until your next prompt. Agent notifications keep it and slash commands clear it. It is stored per session under `asked/` in the state dir (model and effort only, no prompt text), and not at all with `MODEL_PICKER_ASK=0` or `MODEL_PICKER_LOG=0`.

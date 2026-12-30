@@ -1,5 +1,11 @@
 # Releases
 
+## x v3.1.0 (2026-12-30)
+
+- **See who replied to or quoted a post.** With xcli v0.4.0 or newer, add `--replies` or `--quotes` to `/x:read`, alone or together with `--thread`. Replies cover the last 7 days across the conversation. On a reply you get only direct replies. Quotes of the exact post have no 7-day cutoff.
+- **Each list is live, even for a cached post.** `--limit` defaults to 20 per list. X bills for returned posts and users, which can exceed the number shown. The skill flags incomplete results and can suggest which replies deserve an answer. Sending each answer still needs a separate preview and approval in `/x:post`.
+- **Check download paths when updating xcli.** v0.4.0 replaces regular files after a successful download and rejects symlinks to files. See the [output rules](plugins/x/references/xcli.md#downloads) for scripts that use `--output`.
+
 ## model-picker v0.10.0 (2026-12-30)
 
 - **The prompt hook recognizes more model requests and fewer passing mentions.** It now picks up `Can you run the search on haiku?` and ignores `Should I use opus for this`. It still misses some indirect requests, such as `Can you also use opus for the review?`. The hook never replaces an explicit model on the launch.

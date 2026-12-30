@@ -24,7 +24,7 @@ Read-only skills (`read`, `timeline`, `search`, `user`, `bookmarks`) never need 
 
 ## Output and errors
 
-- Curated commands print markdown; add `--json` for the raw payload. Generic operations always print JSON.
+- Curated reads normally print Markdown. Add `--json` for the raw payload. Generic operations normally print JSON. Downloads can write response bytes to a file or stdout.
 - Errors go to stderr as one line of JSON: `{"error": "...", "kind": "...", ...}`. The exit code says what failed:
 
 | Exit | Kind | What to do |
@@ -37,12 +37,24 @@ Read-only skills (`read`, `timeline`, `search`, `user`, `bookmarks`) never need 
 | 6 | rate_limit | Tell the user when the limit resets (`reset_at` / `retry_after` in the error). Do not loop; `--wait` retries once after the reset. |
 | 7 | network | A read may be retried once. A write may already have been applied: never re-run it without checking state and a fresh approval (see the safety rule). |
 
+## Downloads
+
+Get approval for the exact destination before writing a file. Raw `xcli api` accepts `--output FILE`. Generated binary operations, including their `xcli call` form, require an output destination. Use `--output -` for stdout. Check the exit code before using any result.
+
+With xcli v0.4.0, these rules apply to raw and binary downloads.
+
+- Give the real file path in a writable directory. xcli downloads into a sibling `.xcli-output-*` file and replaces the destination only on success. A failed request leaves an existing regular file intact and creates no new destination file. A killed process can leave the temporary file behind.
+- Raw `xcli api` preserves an existing file's permission bits. Ownership can change and other hard links keep the old content. Binary downloads use private files (0600 on Unix), leave `.part` files alone and reject a directory before sending (exit 1).
+- Symlinks to regular files, broken symlinks and descriptor paths pointing to regular files fail before sending (exit 2). A directory without write access can also cause exit 2. Pipes and character devices stream directly, including through symlinks. Streams and redirected stdout may contain partial data after failure.
+- Final sync or close failures can cause exit 1. Cancellation detected before replacement gives exit 7.
+
 ## Cost
 
 X bills reads per resource from a prepaid credit balance; prices vary by endpoint and are not in the API spec. Measured on 2026-12-13: reading 99 bookmarked posts cost $0.10 (about $0.001 per post) looking up 14 users about $0.04, and reading two posts with their expansions $0.03. `xcli balance` shows the remaining balance (read-only, costs nothing, works with the app-only bearer token).
 
-- X's pricing page (docs.x.com/x-api/getting-started/pricing, read 2026-12-20; prices can change) lists $0.005 per post and $0.010 per user returned, and $0.001 per resource for "owned reads": the app owner's own bookmarks, mentions, liked posts and posts. It also says a resource already charged is not charged again in the same UTC day. So repeating a read on the same day costs nothing more, and the same read on a later day is charged again.
-- With xcli v0.2.0 or newer, `read` answers from a local post cache when the post was fetched in the last 7 days, with no request: by `read`, or listed by `bookmarks`, `timeline`, `mentions`, `likes` or `search` when the post is plain (no reply, quote, repost or media). A cached copy says when it was fetched; its metrics are that old. `xcli read <post> --no-cache` forces a fresh, billed call. `xcli cache stats` (local, free) shows what is cached. Details: the `read` skill.
+- X's pricing page (docs.x.com/x-api/getting-started/pricing, read 2026-12-20; prices can change) lists $0.005 per post and $0.010 per user returned, and $0.001 per resource for "owned reads": the app owner's own bookmarks, mentions, liked posts and posts. It also says a resource already charged is not charged again in the same UTC day. A repeated live query can still return new billable resources on the same day.
+- With xcli v0.2.0 or newer, a cache hit saves the initial `read` lookup. The default lifetime is 7 days. Posts fetched by `read` can be served from cache, as can plain posts (no reply, quote, repost or media) listed by `bookmarks`, `timeline`, `mentions`, `likes` or `search`. A cached copy shows when its metrics were fetched. `xcli read <post> --no-cache` forces a fresh, billed call. `xcli cache stats` (local, free) shows what is cached. See the [read skill](../skills/read/SKILL.md).
+- Thread, reply and quote lists are always live, even for cached posts. With v0.4.0+, `xcli read` supports `--replies` and `--quotes`. The same `--limit N` applies to each requested list separately (default 20, range 1–1,000). Each page requests at least 10 posts. Count posts and authors returned by X, including rows xcli omits. At the rates above, 20 posts with 20 distinct authors cost about $0.30 per list before deduplication, plus any initial lookup. `xcli preview` and `--dry-run` show only the initial lookup, so they cannot tell you the total.
 - Keep `--limit` small (default to 10-20), never loop over many reads, and never fetch more than the user asked for.
 - Before a large read (more than about 100 resources, an archive search, or paging with no limit), say roughly what it will cost and check `xcli balance` first. After one, report the balance difference.
 - When the balance is low or 0, say so rather than retrying after a 402/403-style error.

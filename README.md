@@ -194,7 +194,7 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 
 | Command | What it does |
 |---|---|
-| `/x:read <url\|id> [--thread]` | Load a post (and the author's thread) into the conversation |
+| `/x:read <url\|id> [--thread] [--replies] [--quotes] [--limit N]` | Read a post, the author's thread, other people's replies or posts quoting it |
 | `/x:post <text>` | Draft, preview with X's real character count, approve, post (single, thread, reply, quote, media), delete; learns your voice |
 | `/x:bookmarks [--new]` | Latest bookmarks, or only what is new since the last check |
 | `/x:timeline` | Home timeline, a user's posts, mentions, likes |
@@ -208,9 +208,12 @@ Skills that are thin layers over [`xcli`](https://github.com/omriariav/xcli), a 
 ```
 /x:post Announce the launch of our new attribution feature
 /x:read https://x.com/jack/status/20 --thread
+/x:read 20 --replies --quotes --limit 10
 /x:bookmarks --new
 /x:search "from:jack has:media" --limit 10
 ```
+
+With xcli v0.4.0 or newer, [`/x:read`](plugins/x/README.md) can show replies from the last 7 days and quotes of the exact post without that cutoff. On a reply, it shows only direct replies. Each list is live even for a cached post. The default limit is 20 per list, and X bills per returned resource.
 
 **Approval for X writes**
 
@@ -220,7 +223,7 @@ Your agent may also ask for permission to run the command, depending on your set
 
 **Setup (one-time):**
 ```bash
-go install github.com/omriariav/xcli/cmd/xcli@latest     # v0.2.0+ recommended for the local post cache
+go install github.com/omriariav/xcli/cmd/xcli@latest     # v0.4.0+ for replies and quotes
 xcli version                                             # The plugin requires v0.1.1+ for `xcli preview`. OAuth 2.0 login needs v0.1.5+.
 xcli auth setup                                          # OAuth 1.0a keys, native dialogs on macOS
 xcli auth login --for bookmarks --client-id ID           # optional OAuth 2.0, granted in small pieces (see `xcli auth scopes`)

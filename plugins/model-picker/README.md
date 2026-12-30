@@ -62,6 +62,10 @@ Set as environment variables (for example in `settings.json` → `env`), or as t
 | `MODEL_PICKER_OLLAMA_RAW` | Per-model raw prompt for `ask_local` (see below): `{"<model>": {"template": "...{prompt}...", "stop": [...]}}` | unset |
 | `MODEL_PICKER_OLLAMA` | `0` hides the `ask_local` tools | `1` |
 | `MODEL_PICKER_TIERS` | Tiers this environment can launch, e.g. `haiku,sonnet,opus` where Fable isn't enabled. Others are never recommended or offered to the router. A missing tier is replaced by the next stronger available one; only when nothing stronger exists (e.g. no Fable) does work step down, at high effort. A value naming no Claude tier is ignored with a warning | all |
+| `MODEL_PICKER_SEATS` | External seats beside the Claude tiers, shadow only (see [External seats](#external-seats-shadow-mode)): a JSON array or comma-separated list of `local:<model>` and `cli:<name>:<model>` | unset |
+| `MODEL_PICKER_CARDS` | Model-card file for the seats (JSON) | `cards.json` next to the config file |
+| `MODEL_PICKER_ROUTING` | Static routing file: task kind to seat (JSON) | `routing.json` next to the config file |
+| `MODEL_PICKER_SEATS_SAMPLE` | Shadow 1 in N of the launches that set no model: `1` every one, `0` shadow off. A value that isn't a whole number of 0 or more is ignored with a warning | `5` |
 | `MODEL_PICKER_FLOORS` | JSON `{"pattern": "tier"}` or `{"pattern": "tier/effort"}`: your own minimum model (and effort) per kind of task, e.g. `{"review": "opus/high"}`. A stronger model meets it at any effort; an unavailable floor model is replaced by the nearest available one. A launch below it is reminded of the rule; an omitted effort counts as below an effort floor. Matched against the launch description and agent type (first 300 characters); a plain word matches at a word start, anything else is a regex and runs as written. Never lowers a recommendation. A launch on the floored tier counts as followed, and its saving is listed under your rule, not credited to model-picker | unset |
 | `MODEL_PICKER_BUDGET_FILE` | Path to a local JSON file with today's spend and a soft daily cap (see [Daily spend cap](#daily-spend-cap)). Unset: no spend signal | unset |
 | `MODEL_PICKER_BUDGET_ENFORCE` | `0`: shadow, record what the spend levels would change and change nothing. `1`: step recommendations down near the cap | `0` |
@@ -150,6 +154,56 @@ Keep several router setups in the config and switch with one command: `/model-pi
 }
 ```
 
+## External seats (shadow mode)
+
+A **seat** is a model outside Claude that you could hand work to: `local:<model>` (a model on your machine, run by a local agent CLI) or `cli:<name>:<model>` (another vendor's command-line agent). Seats are in **shadow mode**: model-picker records what it would pick and changes nothing. Recommendations stay Claude tiers, in the same words, and model-picker never runs a seat. There is no setting to make seat picks live.
+
+1. List your seats in `~/.config/model-picker/config.json`:
+
+   ```json
+   {"MODEL_PICKER_SEATS": ["local:example-model", "cli:example-cli:example-model"]}
+   ```
+
+2. Describe them in your own card file, `~/.config/model-picker/cards.json` (or wherever `MODEL_PICKER_CARDS` points). Start from [`examples/cards.example.json`](examples/cards.example.json) and replace the placeholders. Keep the file outside any repo: it says what your organization allows.
+3. Optionally, write your own static routing in `~/.config/model-picker/routing.json` (or `MODEL_PICKER_ROUTING`), starting from [`examples/routing.example.json`](examples/routing.example.json).
+4. Check the setup: `python3 hooks/model_picker.py seats` lists each seat as the router reads it, the routes, and every warning.
+
+**Cards.** `{"cards": [...]}`, one card per choice:
+
+| Field | Value | Required |
+|---|---|---|
+| `name` | The seat (`local:…`, `cli:…:…`) or a Claude tier (`haiku`, `sonnet`, `opus`, `fable`) | yes |
+| `kind` | `seat` or `tier` | yes |
+| `can` | What it can do | yes |
+| `cannot` | What it can't do | no |
+| `company_data` | `true` / `false`: may it receive company data | seats |
+| `cost_per_mtok` | `{"input": $, "output": $}` per million tokens; zeros for a free local model | no |
+| `latency` | A short note | no |
+
+The router reads each card as the description of that choice (text fields are cut at 500 characters). A tier card replaces the built-in description of that tier in the seat pick only; the live recommendation never reads cards. A seat without a usable card is not offered to the router.
+
+**Routing file.** `{"task kind": "seat or tier"}`. A task kind is matched like a `MODEL_PICKER_FLOORS` pattern (a plain word at a word start, anything else as a regex) against the launch description and agent type; the first match in file order wins.
+
+**Which launches.** Only a launch that sets **no** `model` is eligible: one that names a model is never shadowed. Skipped and pinned agent types and `agent()` calls inside workflows aren't either. A launch denied in `enforce` mode for setting no model is eligible (its retry names one). The session rules ask Claude to set a model on every launch, so eligible launches can be few.
+
+**Sampling.** Of the eligible launches, 1 in 5 is shadowed by default (`MODEL_PICKER_SEATS_SAMPLE`: `1` every one, `0` none). The pick is a hash of the session and tool-use ids, so the same launch always gets the same answer.
+
+**What is logged.** One `seat_shadow` line per shadowed launch goes to the ledger (`log.jsonl` in the state dir), with the recommendation that was actually made (`rec_tier`, `rec_effort`, `rec_source`), the sampling rate (`sample`), the routing file's pick (`static`) and the router's pick (`router`):
+
+```json
+{"ts": 1800000000.0, "kind": "seat_shadow", "session": "…", "tool_use_id": "…", "agent_type": "general-purpose", "description": "Summarize the notes", "outcome": "missing", "rec_tier": "haiku", "rec_effort": "medium", "rec_source": "heuristic", "sample": 5, "static": {"pick": "local:example-model", "rule": "summarize", "company_data": true}, "router": {"pick": "haiku", "confidence": 0.9, "source": "openai-decisions:gpt-6-luna", "ms": 140}, "router_called": true, "seats": ["local:example-model"]}
+```
+
+Problems with your files never stop or change a launch: they show up as `warnings` on the line, and in `model_picker.py seats`. With `MODEL_PICKER_LOG=0` nothing is shadowed.
+
+**Cost and privacy.** Without a router (`MODEL_PICKER_ROUTER`), `router` says `skipped` and only the static pick is recorded. With a usable seat card and an active router, each sampled launch makes **one more router call**, even for Explore, scout and Plan. The seat call and any API key command it needs (`MODEL_PICKER_ROUTER_API_KEY_CMD`) run in a separate background process, so the launch doesn't wait for them.
+
+Failed seat calls never start a router pause. Each sampled launch keeps making a call that counts toward router calls and estimated cost, even if the reply fails or times out. Seat calls do respect a pause started by live routing.
+
+The seat call sends the same task text as the live pick (`MODEL_PICKER_ROUTER_INPUT`) plus your seat names and card text, so put nothing in a card that the router's provider shouldn't see. The routing file stays on your machine.
+
+A `command` router gets `{"mode": "seats", "task", "tiers", "efforts", "choices": {name: description}}` on stdin and answers `{"choice": "<name>", "confidence": 0.9}`. Check `mode` first: a command that only knows tiers gets this call too, and its answer is logged as an error.
+
 ## Visibility and savings
 
 Every checked launch and every finished subagent is appended to a local ledger, `~/.config/model-picker/log.jsonl` (mode 600, rotated at 5 MB). Nothing leaves the machine.
@@ -163,7 +217,7 @@ Rotated files are kept as `log.<epoch>.jsonl` (newest 10); writes are serialized
 
 **Router cost.** Set `MODEL_PICKER_ROUTER_PRICE` in the environment or config file to the number of dollars you pay per 1,000 calls. The report subtracts the estimated cost of recorded requests from the saving credited to model-picker. With a missing or invalid price, it shows the count and how to set the price, leaving cost and net saving unknown. Changing the price affects reports only.
 
-Each launch request counts, even if the hook denies the launch. Each routed prompt and manual `route` request counts too. Shadow mode sends all the yes/no questions together in one additional request. A router command counts once when it starts. Failed replies and timeouts after dispatch can still incur charges, so the estimate includes them. Confirmed connection failures, key lookups, paused or skipped requests, keyword picks and `ask_local` calls add nothing. The launch reply rate covers only primary requests for launches that went ahead.
+Each launch request counts, even if the hook denies the launch. Each routed prompt and manual `route` request counts too. Shadow mode sends all the yes/no questions together in one additional request. A seat pick (see [External seats](#external-seats-shadow-mode)) is one additional request too. A router command counts once when it starts. Failed replies and timeouts after dispatch can still incur charges, so the estimate includes them. Confirmed connection failures, key lookups, paused or skipped requests, keyword picks and `ask_local` calls add nothing. The launch reply rate covers only primary requests for launches that went ahead.
 
 Older logs can confirm some calls but missed others, including failed prompt requests. For mixed logs the report shows when complete counting begins. The new accounting adds flags to existing records and stores only a timestamp and event type for failed prompts and manual requests.
 
@@ -236,7 +290,7 @@ This format is unofficial: Ollama PR #18687 shows the `to=user` channel, but Met
 
 Claude Code sends every request to one Anthropic-format endpoint, so beyond `ask_local` a local model is reached either through a gateway that routes by model name (set `ANTHROPIC_BASE_URL` to the gateway and `ANTHROPIC_DEFAULT_HAIKU_MODEL` to the local model's name, so `model: haiku` runs locally) or through an MCP tool that wraps the local server. Set `MODEL_PICKER_LOCAL_HINT` to describe whichever you use. The session rules and `/model-picker:model-picker` then offer `local` for pure text work on text already in hand (summarize, classify, extract, translate); agent launches and workflow steps are never routed to it, since a local model has no tools.
 
-Tests: `python3 plugins/model-picker/tests/test_model_picker.py`. Requires `python3` (stdlib only); hooks exit silently without it.
+Tests: `python3 plugins/model-picker/tests/test_model_picker.py`. Requires `python3` 3.9 or newer (stdlib only); hooks exit silently without it.
 
 ## You asked for it
 

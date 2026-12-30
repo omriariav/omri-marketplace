@@ -54,6 +54,12 @@ jobs:
         run: python3 scripts/sync-native-manifests.py --check
       - name: Check releasable plugin metadata
         run: python3 scripts/release_plugin.py --check-all
+      # A container: the runner image has no Python 3.9 to set up.
+      - name: Compile model-picker on Python 3.9
+        run: >-
+          docker run --rm --network none --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" -w /src python:3.9-slim sh -c
+          'python3 -c "import sys; [compile(open(f, encoding=\"utf-8\").read(), f, \"exec\") for f in sys.argv[1:]]"
+          plugins/model-picker/hooks/*.py plugins/model-picker/mcp/*.py'
 
   cli-compatibility:
     name: CLI compatibility (${{ matrix.runtime }})

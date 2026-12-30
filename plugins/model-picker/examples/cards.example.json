@@ -1,0 +1,31 @@
+{
+  "cards": [
+    {
+      "name": "local:example-model",
+      "kind": "seat",
+      "can": "Pure text work and small, well-specified code edits: summarize, classify, extract, draft.",
+      "cannot": "Large multi-file changes, subtle debugging, anything that needs web access.",
+      "company_data": true,
+      "cost_per_mtok": {"input": 0, "output": 0},
+      "latency": "Slow on long inputs; depends on your hardware."
+    },
+    {
+      "name": "cli:example-cli:example-model",
+      "kind": "seat",
+      "can": "Well-scoped coding and code review in a repository.",
+      "cannot": "Work that must not leave your approved providers.",
+      "company_data": false,
+      "cost_per_mtok": {"input": 1.0, "output": 5.0},
+      "latency": "Comparable to a mid-size hosted model."
+    },
+    {
+      "name": "haiku",
+      "kind": "tier",
+      "can": "Cheap side work that is easy to verify: file search, reading logs or test output.",
+      "cannot": "Judgment calls or anything whose mistakes are hard to notice.",
+      "company_data": true,
+      "cost_per_mtok": {"input": 0.1, "output": 0.5},
+      "latency": "Fast."
+    }
+  ]
+}

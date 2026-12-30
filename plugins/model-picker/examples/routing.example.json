@@ -1,0 +1,5 @@
+{
+  "summarize": "local:example-model",
+  "review": "cli:example-cli:example-model",
+  "debug|root.cause": "opus"
+}

@@ -50,11 +50,19 @@ keys at $MODEL_PICKER_CONFIG (default ~/.config/model-picker/config.json):
   MODEL_PICKER_BUDGET_ENFORCE    0 (default) | 1   0 = shadow: record what the spend levels would change, change
                                  nothing; 1 = step recommendations down near the cap (floors and asks still win)
   MODEL_PICKER_BUDGET_MAX_AGE    minutes (default 15): an older spend file is no signal
+  MODEL_PICKER_SEATS             external seats besides the Claude tiers ("local:<model>", "cli:<name>:<model>";
+                                 JSON array or comma-separated; unset = off). Shadow only: a checked launch
+                                 that sets no model can get a `seat_shadow` ledger line; recommendations
+                                 don't change (see seats.py)
+  MODEL_PICKER_SEATS_SAMPLE      shadow 1 in N of those launches (default 5; 1 = every one; 0 = shadow off)
+  MODEL_PICKER_CARDS             model-card file (default: cards.json next to the config file)
+  MODEL_PICKER_ROUTING           static routing file, task kind -> seat (default: routing.json next to the config)
   MODEL_PICKER_ROUTER_BUDGET     0 (default) | 1   with MODEL_PICKER_BUDGET_ENFORCE=1, at 80%+ of the cap, a
                                  `command` router gets today's spend (task text + stdin) and may weigh it; an answer
                                  with "budget_applied": true is not stepped again
 
 Also: model_picker.py report [today|24h|7d|30d|all] [--json] [--html [--out PATH] [--open]]
+      model_picker.py seats              check the configured seats, their cards and the routing file
       model_picker.py router [PROFILE]   list router profiles (MODEL_PICKER_ROUTER_PROFILES), or switch to one
 """
 
@@ -63,6 +71,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -77,6 +86,7 @@ import budget  # noqa: E402
 import ledger  # noqa: E402
 import profiles  # noqa: E402
 import routers  # noqa: E402
+import seats  # noqa: E402
 
 TIERS = ["local", "haiku", "sonnet", "opus", "fable"]
 
@@ -460,10 +470,8 @@ def _floors(cfg):
         if tier not in CLAUDE_TIERS or (effort and effort not in FLOOR_EFFORTS) or not str(pat).strip():
             continue
         pat = str(pat).strip()
-        # A plain word ("review") matches at a word start: review, reviews, reviewer; not "preview".
-        rx = r"\b" + re.escape(pat) if re.fullmatch(r"[\w -]+", pat) else pat
         try:
-            out.append((re.compile(rx, re.I), pat, tier, effort))
+            out.append((seats.pattern_rx(pat), pat, tier, effort))
         except re.error:
             continue
     return out
@@ -1321,6 +1329,173 @@ def log_decision(cfg, payload, inp, outcome, chosen=None, rec=None, session_mode
     ledger.append(cfg, entry)
 
 
+# --- external seats: shadow only ------------------------------------------------------------------------------
+# The launch hook only hands the job to a detached process and goes on, so seats can neither change what it
+# prints, delay it for a router call, nor fail it.
+SEAT_SHADOW_ALARM = 30  # seconds; backstop so the detached process never lingers
+SEAT_SAMPLE_DEFAULT = 5
+
+
+def _seat_timeout(signum, frame):
+    # Let seat_router_pick record a dispatched call even if a trickling reply outlasts the alarm.
+    raise TimeoutError
+
+
+def seat_sample(cfg):
+    """(N, warning) from MODEL_PICKER_SEATS_SAMPLE: shadow 1 in N eligible launches; 0 = off."""
+    raw = cfg.get("MODEL_PICKER_SEATS_SAMPLE")
+    if raw is None or raw == "":
+        return SEAT_SAMPLE_DEFAULT, None
+    try:
+        n = int(str(raw).strip())
+        if n >= 0:
+            return n, None
+    except ValueError:
+        pass
+    return SEAT_SAMPLE_DEFAULT, (f"MODEL_PICKER_SEATS_SAMPLE={str(raw)[:40]!r} is not a whole number of 0 or more; "
+                                 f"using {SEAT_SAMPLE_DEFAULT}")
+
+
+def seat_sampled(cfg, payload, inp):
+    """Whether this launch is one of the 1 in N. The same launch always gets the same answer: a hash of the
+    session and tool-use ids (of the task text where a host sends no tool-use id)."""
+    n = seat_sample(cfg)[0]
+    if n <= 1:
+        return n == 1
+    launch = payload.get("tool_use_id") or f"{inp.get('description')}\n{inp.get('prompt')}"
+    digest = hashlib.sha256(f"{payload.get('session_id')}\n{launch}".encode("utf-8", "replace")).digest()
+    return int.from_bytes(digest[:8], "big") % n == 0
+
+
+def spawn_seat_shadow(cfg, payload, inp, outcome, model, rec):
+    """Start the seat shadow for one checked launch. Does nothing with no seats configured (or no ledger), for
+    a launch that sets a model, and for launches outside the sample. A launch denied for setting no model is
+    eligible: in enforce mode its retry sets one, so this is the only time it can be shadowed."""
+    if not cfg.get("MODEL_PICKER_SEATS") or model or not ledger.logging_enabled(cfg):
+        return
+    try:
+        if not seat_sampled(cfg, payload, inp):
+            return
+        agent_type = str(inp.get("subagent_type") or "")
+        desc = str(inp.get("description") or inp.get("name") or "")
+        job = {
+            "record": {"session": payload.get("session_id"), "tool_use_id": payload.get("tool_use_id"),
+                       "agent_type": agent_type or "general-purpose", "description": _short(desc),
+                       "outcome": outcome, "rec_tier": rec["tier"], "rec_effort": rec["effort"],
+                       "rec_source": rec["source"], "sample": seat_sample(cfg)[0]},
+            "task": task_text(inp, cfg),  # the same text, at the same privacy level, as the live router gets
+            "match": f"{desc[:300]} {agent_type[:100]}",  # what MODEL_PICKER_FLOORS matches too
+        }
+        with tempfile.TemporaryFile() as fh:  # a file, not a pipe: writing it can never block the hook
+            fh.write(json.dumps(job).encode())
+            fh.seek(0)
+            subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "seat-shadow"], stdin=fh,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception:  # shadow trouble never touches a launch
+        pass
+
+
+def seat_setup(cfg):
+    """(seat names, cards, routes, warnings, tiers) as configured now."""
+    names, warnings = seats.configured(cfg)
+    warnings += [w for w in [seat_sample(cfg)[1]] if w]
+    folder = config_path().parent
+    cards, more = seats.load_cards(seats.file_path(cfg, "MODEL_PICKER_CARDS", folder, "cards.json"))
+    warnings += more
+    warnings += [f"seat {n!r} has no usable card; the router is not offered it" for n in names if n not in cards]
+    tiers = [t for t in available_tiers(cfg) if t != "local"]
+    routes, more = seats.load_routing(seats.file_path(cfg, "MODEL_PICKER_ROUTING", folder, "routing.json"),
+                                      set(tiers) | set(names), required=bool(cfg.get("MODEL_PICKER_ROUTING")))
+    return names, cards, routes, warnings + more, tiers
+
+
+def seat_choices(names, cards, tiers, cfg):
+    """{name: description} offered to the router: the available Claude tiers, then the seats that have a card."""
+    prices = ledger.price_table(cfg)
+    choices = {}
+    for t in tiers:
+        if t in cards:
+            choices[t] = seats.describe(cards[t])
+        else:
+            try:
+                cost = f" {seats.cost_text(prices[t])}."
+            except (KeyError, TypeError, ValueError):  # a price override that isn't a number
+                cost = ""
+            choices[t] = routers.TIER_CRITERIA[t] + cost
+    choices.update({n: seats.describe(cards[n]) for n in names if n in cards})
+    return choices
+
+
+def seat_router_pick(task, choices, tiers, cfg):
+    """(what the router would pick among the choices, whether a call was sent). Never counts toward or clears a
+    router pause (the live pick owns that); it only honors one."""
+    name = str(cfg.get("MODEL_PICKER_ROUTER") or "heuristic").lower()
+    router = routers.CHOICE_ROUTERS.get(name)
+    if not router:
+        return {"skipped": "no router configured"}, False
+    if router_paused(cfg):
+        return {"skipped": "router paused"}, False
+    box, started = {}, time.monotonic()
+    try:
+        rcfg = {**cfg, "_attempt": box,
+                "_timeout": min(_num(cfg, "MODEL_PICKER_ROUTER_TIMEOUT", 3), ROUTER_DEADLINE * 0.9),
+                "_headers": _json_obj(cfg.get("MODEL_PICKER_ROUTER_HEADERS")),
+                "_metadata": _json_obj(cfg.get("MODEL_PICKER_ROUTER_METADATA"))}
+        if name != "command":
+            key = _key_or_error(name, cfg)
+            if isinstance(key, Exception):
+                raise key
+            rcfg["_api_key"] = key
+        res = router(task, choices, tiers, rcfg)
+    except Exception as exc:
+        box["res"] = exc
+        return {"error": type(exc).__name__}, _called(box)
+    return {"pick": res["choice"], "confidence": round(res["confidence"], 2), "source": res["source"],
+            "ms": int((time.monotonic() - started) * 1000)}, _called(box)
+
+
+def handle_seat_shadow(job, cfg):
+    """One `seat_shadow` ledger line: the recommendation, the static pick and the router's pick side by side."""
+    record = {"kind": "seat_shadow", **job.get("record", {}), "router_called": False}
+    try:
+        names, cards, routes, warnings, tiers = seat_setup(cfg)
+        usable = [n for n in names if n in cards]
+        static = seats.static_pick(routes, str(job.get("match") or ""))
+        record.update(static=static, seats=usable)
+        if warnings:
+            record["warnings"] = [w[:300] for w in warnings[:10]]
+        router, called = {"skipped": "no seat with a usable card"}, False
+        if usable:
+            router, called = seat_router_pick(str(job.get("task") or ""), seat_choices(names, cards, tiers, cfg),
+                                              tiers, cfg)
+        record.update(router=router, router_called=called)
+        for pick in (static, router):
+            card = cards.get(pick.get("pick")) if pick else None
+            if card and "company_data" in card:
+                pick["company_data"] = card["company_data"]
+    except Exception as exc:  # the launch still gets its line
+        record["error"] = type(exc).__name__
+    ledger.append(cfg, record)
+
+
+def seat_check(cfg):
+    """Text for `model_picker.py seats`: what the shadow would use, and every warning."""
+    if not cfg.get("MODEL_PICKER_SEATS"):
+        return "No seats configured (MODEL_PICKER_SEATS is unset): nothing is shadowed."
+    names, cards, routes, warnings, tiers = seat_setup(cfg)
+    n = seat_sample(cfg)[0]
+    share = "off (MODEL_PICKER_SEATS_SAMPLE=0)" if not n else \
+        f"1 in {n} of the launches that set no model" if n > 1 else "every launch that sets no model"
+    lines = [f"Shadowed: {share}", "Seats (shadow only; recommendations don't change):"]
+    lines += [f"  {n}: {seats.describe(cards[n]) if n in cards else 'no card'}" for n in names]
+    lines.append(f"Claude tiers offered beside them: {', '.join(tiers)}")
+    lines.append("Routes: " + (", ".join(f'"{pat}" -> {choice}' for _, pat, choice in routes) or "none"))
+    lines += [f"Warning: {w}" for w in warnings]
+    if not ledger.logging_enabled(cfg):
+        lines.append("Warning: MODEL_PICKER_LOG is off, so nothing is recorded.")
+    return "\n".join(lines)
+
+
 def _below_floor(rec, chosen_tier, effort):
     """"opus/high effort" when an explicit launch is under the user's floor for it, else None. An omitted
     effort is below an effort floor (the launch inherits whatever the session runs at)."""
@@ -1387,6 +1562,7 @@ def handle_agent(payload, mode, cfg):
     user_pick = {"tier": ask["tier"], "effort": ask["effort"] if launch_effort == ask["effort"] else None} if honored else None
     log_decision(cfg, payload, inp, outcome, chosen=model or session_model, rec=rec, session_model=session_model,
                  pinned=pinned, user_pick=user_pick)
+    spawn_seat_shadow(cfg, payload, inp, outcome, model, rec)
     # The pause notice already says the router is down; otherwise a short label does.
     down = rec.get("notice") or (unavailable_label(cfg, rec["unavailable"]) if rec.get("unavailable") else None)
     note = "\n".join(n for n in (down, verbose_note(cfg, label, model, rec)) if n) or None
@@ -1405,7 +1581,8 @@ def handle_agent(payload, mode, cfg):
             emit(system=note)
         elif below:
             rules = rec.get("floor_rules") or []
-            named = f"rule{'s' if len(rules) > 1 else ''} {', '.join(f'"{r}"' for r in rules)}" if rules else "rule"
+            quoted = ", ".join(f'"{r}"' for r in rules)
+            named = f"rule{'s' if len(rules) > 1 else ''} {quoted}" if rules else "rule"
             emit(context=f"model-picker: this `{label}` launch matches your MODEL_PICKER_FLOORS {named} (at least {below}); it was "
                          f"launched on {chosen}{f' at {launch_effort} effort' if launch_effort else ' with no effort set'}. "
                          "Use at least that for similar launches.", system=note)
@@ -1842,6 +2019,15 @@ def main():
             ledger.append(cfg, {"kind": "router_call"})
         # The skill reads this output into Claude's context: no router stderr (it may echo headers), no internals.
         print(json.dumps({k: v for k, v in rec.items() if k not in ("router_error", "router_fallback")}, indent=2))
+        return
+    if event == "seats":
+        print(seat_check(cfg))
+        return
+    if event == "seat-shadow":  # the detached process spawn_seat_shadow starts; its job is on stdin
+        if hasattr(signal, "SIGALRM"):
+            signal.signal(signal.SIGALRM, _seat_timeout)
+            signal.alarm(SEAT_SHADOW_ALARM)
+        handle_seat_shadow(json.load(sys.stdin), cfg)
         return
     if event == "router":
         # List router profiles, or switch to one: `model_picker.py router [name]`.

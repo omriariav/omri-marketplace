@@ -1,5 +1,17 @@
 # Releases
 
+## model-picker v0.10.0 (2026-12-29)
+
+- **You can list models outside Claude as "seats".** `MODEL_PICKER_SEATS` takes `local:<model>` and `cli:<name>:<model>`. Describe each in your own card file (`~/.config/model-picker/cards.json`): what it can and cannot do, whether it may receive company data, cost and latency. An optional routing file maps kinds of task to a seat.
+- **Shadow mode only.** Recommendations don't change and no seat is ever run. A shadowed launch adds one `seat_shadow` line to the ledger: the actual recommendation, your routing file's pick and the router's pick. `python3 hooks/model_picker.py seats` checks your files.
+- **Only a sample is shadowed.** Launches that set a model are never shadowed. Of the rest, 1 in 5 by default: `MODEL_PICKER_SEATS_SAMPLE=1` shadows every one, `0` turns the shadow off.
+- Explore, scout and Plan launches can also be sampled when they set no model.
+- **With a router configured, seats add one router call per sampled launch.** It runs in the background and counts toward router calls and cost in the report. It sends your card text to the router. A `command` router receives this call with `"mode": "seats"` and must answer `{"choice": ...}`.
+- With no seats configured, recommendations are the same as before.
+- **The report counts router calls.** Set `MODEL_PICKER_ROUTER_PRICE` in dollars per 1,000 calls to see estimated router cost and net saving after deducting that cost from the saving credited to model-picker. In `--json`, `router_calls` now counts all calls. Use `router_launch_calls` for the launch-only count.
+- **The prompt hook limits how far it scans for closing curly quotes.** It stops at the next opening quote of the same kind, avoiding repeated scans of long prompts. The README explains how a missed model request can affect the follow rate, launch advice and budget recommendations. Your explicit model choice still stands.
+- **Fix: the hooks run on Python 3.9 again.** Since v0.6.1 a line in the launch hook needed Python 3.12, so on an older `python3` (such as the macOS system one) the model-picker hooks exited without doing anything. After updating, those machines start getting launch checks and recommendations.
+
 ## whts v0.4.0 (2026-12-29)
 
 - **Update the `whts` CLI to 0.4.0 or newer.** Run `go install github.com/omriariav/whts-cli/cmd/whts@latest`. Version 0.3.0 rejects the new `chats --name` flag.

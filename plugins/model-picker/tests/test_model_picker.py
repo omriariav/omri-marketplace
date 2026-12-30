@@ -876,6 +876,47 @@ results += [
           "**Saved by model-picker: $0.00**" in ledger.format_report({**neg, "credited_saving": -0.004})),
 ]
 
+# A redo is not distinguishable from a follow-up. Warn only next to a visible saving.
+redo_note = "Costs for jobs redone on a stronger model are not deducted, so actual savings may be lower."
+
+
+def report_after_redo(attribution):
+    state = fresh_state()
+    ledger.append(state, {"kind": "usage", "agent_id": "cheap", "tier": "haiku", "cost": 0.02,
+                          "baseline_cost": 0.10, "saving": 0.08, "attribution": attribution})
+    ledger.append(state, {"kind": "usage", "agent_id": "strong", "tier": "opus", "cost": 0.10,
+                          "baseline_cost": 0.10, "saving": 0, "attribution": "inherited"})
+    return ledger.report(state)
+
+
+empty_report = ledger.report(fresh_state())
+redo_report = report_after_redo("model-picker")
+pinned_redo = report_after_redo("definition")
+results.append(check("report: a second run leaves both costs and the first saving intact",
+                     redo_report["cost"] == 0.12 and redo_report["credited_saving"] == 0.08))
+small_state = fresh_state()
+ledger.append(small_state, {"kind": "usage", "agent_id": "even", "tier": "opus", "saving": 0, "attribution": "inherited"})
+zero_saving = ledger.report(small_state)
+ledger.append(small_state, {"kind": "usage", "agent_id": "small", "tier": "haiku", "saving": 0.004,
+                            "attribution": "model-picker"})
+rounded_zero = ledger.report(small_state)
+small_net = ledger.report({**small_state, "MODEL_PICKER_ROUTER_PRICE": "0"})
+for render in (ledger.format_report, ledger.format_html):
+    shown, net = render(redo_report), render(small_net)
+    results += [
+        check(f"{render.__name__}: redo warning once beside the credited saving",
+              shown.count(redo_note) == 1 and shown.index("$0.08") < shown.index(redo_note) < shown.index("Launches:")),
+        check(f"{render.__name__}: a pinned agent saves money without model-picker credit",
+              pinned_redo["credited_saving"] == 0 and pinned_redo["saving"] == 0.08
+              and render(pinned_redo).count(redo_note) == 1),
+        check(f"{render.__name__}: show the warning for a visible sub-cent net saving",
+              "Net saving: $0.004" in net and net.count(redo_note) == 1),
+        check(f"{render.__name__}: no redo warning for an empty report or extra cost",
+              redo_note not in render(empty_report) and redo_note not in render(neg)),
+        check(f"{render.__name__}: no redo warning for exact or rounded zero",
+              redo_note not in render(rounded_zero) and redo_note not in render(zero_saving)),
+    ]
+
 # --- v0.4.4: background stamps delivered on the next turn ------------------------------
 def hookrun(event, payload, env):
     r = subprocess.run([sys.executable, "-I", str(HOOK), event, str(ROOT)], input=json.dumps(payload),

@@ -758,6 +758,14 @@ def _headline(r):
     return "Saved by model-picker", _money(saved), note + _pace(r), True
 
 
+def _redo_note(r):
+    # Total and credited savings display in cents. The net can show fractions of a cent.
+    if (round(r["saving"], 2) > 0 or round(r.get("credited_saving") or 0, 2) > 0
+            or (r.get("net_saving") or 0) > 0):
+        return "Costs for jobs redone on a stronger model are not deducted, so actual savings may be lower."
+    return ""
+
+
 def _total_line(r):
     return (f"Total difference vs the session model: {_money(r['saving'])} "
             f"({_pct(r['saving'], r['baseline_cost'])} of {_money(r['baseline_cost'])}), including your rules, "
@@ -834,7 +842,10 @@ def format_report(r):
     if r["by_model"]:
         label, amount, note, _ = _headline(r)
         lines += [f"**{label}: {amount}**. {note}", f"- {_total_line(r)}"]
-    lines += [f"- {_router_line(r)}", ""]
+    lines.append(f"- {_router_line(r)}")
+    if warning := _redo_note(r):
+        lines.append(f"- {warning}")
+    lines.append("")
     lines += [
         f"- Launches: {r['launches']} ({r['checked']} checked, {r['skipped']} skipped as fork/pinned/built-in"
         + (f"; {r['denied']} denied in enforce mode and retried" if r.get("denied") else "") + ")",
@@ -949,6 +960,8 @@ def format_html(r, generated=None):
         out.append(f"<div class='tile hero{' good' if good else ''}'><div class=k>{e(label)}</div>"
                    f"<div class=v>{e(amount)}</div><div class=n>{e(note)}</div></div>")
     out.append(router)
+    if warning := _redo_note(r):
+        out.append(f"<p>{e(warning)}</p>")
     tiles = [
         ("Subagent spend", _money(r["cost"]), f"{r['subagents']} subagent(s)", ""),
         ("At the session model", _money(r["baseline_cost"]),

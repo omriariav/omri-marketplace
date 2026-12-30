@@ -43,5 +43,7 @@ model-picker was installed or updated (restart Claude Code), or that `MODEL_PICK
 Say which applies rather than reporting zero savings.
 
 For raw numbers add `--json`. The ledger is `~/.config/model-picker/log.jsonl` (moved with
-`MODEL_PICKER_STATE_DIR`). Savings are estimates: the same tokens priced at the session model's list
-price, and a larger model might have used fewer tokens.
+`MODEL_PICKER_STATE_DIR`). The report estimates savings by pricing the same tokens at the session
+model's list price. A larger model might have used fewer tokens. When quoting a positive saving,
+keep the warning that the report does not deduct the cost of jobs redone on a stronger model,
+so actual savings may be lower.

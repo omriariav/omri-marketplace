@@ -1,5 +1,9 @@
 # Releases
 
+## model-picker v0.10.1 (2026-12-30)
+
+- **The report explains why savings may be lower.** When total, credited or net savings are positive in the summary, the text and HTML reports now warn that the cost of jobs redone on a stronger model is not deducted. The calculations are unchanged.
+
 ## x v3.1.0 (2026-12-30)
 
 - **See who replied to or quoted a post.** With xcli v0.4.0 or newer, add `--replies` or `--quotes` to `/x:read`, alone or together with `--thread`. Replies cover the last 7 days across the conversation. On a reply you get only direct replies. Quotes of the exact post have no 7-day cutoff.

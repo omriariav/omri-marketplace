@@ -1,6 +1,6 @@
 ---
-description: Read an X (Twitter) post by URL or id, optionally with its thread.
-argument-hint: '<x.com URL or post id> [--thread] [--json]'
+description: Read an X (Twitter) post by URL or id, its author's thread, other people's replies or posts quoting it.
+argument-hint: '<x.com URL or post id> [--thread] [--replies] [--quotes] [--limit N] [--json] [--no-cache]'
 allowed-tools: Bash(xcli read:*), Bash(xcli help:*), Read
 ---
 

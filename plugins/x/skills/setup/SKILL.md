@@ -22,7 +22,7 @@ Shared rules and exit codes: `../../references/xcli.md`. Secrets never pass thro
 
 For both new and existing installations, run `xcli version`. The plugin requires **v0.1.1 or newer** for `xcli preview`. If the installed version is older, stop and ask the user to update with the `go install` command above. Check the version again before continuing.
 
-Below v0.1.4 the link cost hint in `/x:post` is missing. Below v0.1.5 `xcli auth login` opens the consent page on `api.x.com`, which answers HTTP 403 in the browser, so the OAuth 2.0 login cannot complete. Below v0.2.0 there is no local post cache, so a post read again on a later day is billed again. Suggest updating to v0.2.0 or newer (the same `go install` command), and require v0.1.5 or newer before proposing `xcli auth login`.
+Below v0.1.4 the link cost hint in `/x:post` is missing. Below v0.1.5 `xcli auth login` opens the consent page on `api.x.com`, which answers HTTP 403 in the browser, so the OAuth 2.0 login cannot complete. Below v0.2.0 there is no local post cache, so a post read again on a later day is billed again. Recommend v0.4.0 or newer for `--replies` and `--quotes` on `xcli read` (the same `go install` command). Require v0.1.5 or newer before proposing `xcli auth login`.
 
 ## 2. Status
 

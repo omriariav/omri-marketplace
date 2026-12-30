@@ -1,5 +1,9 @@
 # Releases
 
+## model-picker v0.10.1 (2026-12-30)
+
+- **The report explains why savings may be lower.** When total, credited or net savings are positive in the summary, the text and HTML reports now warn that the cost of jobs redone on a stronger model is not deducted. The calculations are unchanged.
+
 ## model-picker v0.10.0 (2026-12-30)
 
 - **The prompt hook recognizes more model requests and fewer passing mentions.** It now picks up `Can you run the search on haiku?` and ignores `Should I use opus for this`. It still misses some indirect requests, such as `Can you also use opus for the review?`. The hook never replaces an explicit model on the launch.

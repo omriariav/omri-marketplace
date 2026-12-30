@@ -1102,12 +1102,15 @@ def record_router(cfg, res, now=None, scope="launch", started=None):
 ASK_TIERS = "haiku|sonnet|opus|fable"
 ASK_EFFORTS = "low|medium|high|xhigh|max"
 _VERB = r"\b(?:use|run|launch|spawn|start|switch\s+to|go\s+with|try|pick|do)\b"
-_ASK_TIER_RX = re.compile(
-    _VERB + r"[^.;:!?\n]{0,30}?"
-    r"(?:\b(?:the|a|an)\s+(?:claude[- ])?(?P<t1>" + ASK_TIERS + r")(?:[- ]?\d+(?:[.-]\d+)*)?\s+(?:agents?|subagents?|model)\b(?!['’]s\b)(?!\s+(?:definition|file|config))"
-    r"|(?<![\w-])(?:claude[- ])?(?P<t2>" + ASK_TIERS + r")(?:[- ]?\d+(?:[.-]\d+)*)?(?![\w-])"
-    r"(?!\s+(?:poem|poems|about))(?!\s+(?:agent\s+)?definition))", re.I)
-_ANY_TIER = re.compile(r"(?<![\w-])(?:claude[- ])?(" + ASK_TIERS + r")(?:[- ]?\d+(?:[.-]\d+)*)?(?![\w-])", re.I)
+_ASK_VERB = re.compile(_VERB + r"[^.;:!?\n]{0,30}$", re.I)
+# Allow a provider prefix and tier/effort shorthand without treating arbitrary paths as models.
+_ANY_TIER = re.compile(r"(?<![\w./\\-])(?:(?:anthropic/)?claude[- ])?(" + ASK_TIERS + r")"
+                       r"(?:[- ]?\d+(?:[.-]\d+)*)?(?:/(?:" + ASK_EFFORTS + r"))?"
+                       r"(?![\w/\\-]|\.\w)", re.I)
+_MODEL_NOUN = re.compile(r"\s+(?:agents?|subagents?|model)\b", re.I)
+_NOT_MODEL = re.compile(r"\s+(?:poems?|about|(?:agent\s+)?definition)\b"
+                        r"|\s+(?:agents?|subagents?|model)(?:['’]s\b|\s+(?:definition|file|config)\b)", re.I)
+_NEXT_EFFORT = re.compile(r"(?:,\s*(" + ASK_EFFORTS + r")[- ]effort\b|\s*\((" + ASK_EFFORTS + r")[- ]effort\))", re.I)
 _ASK_EFFORT_RX = [
     re.compile(r"\b(?:use|run|at|with|on)\s+(" + ASK_EFFORTS + r")[- ]effort\b", re.I),
     re.compile(r"\beffort\s*[:=]\s*(" + ASK_EFFORTS + r")\b", re.I),
@@ -1120,42 +1123,95 @@ _NEGATION = re.compile(r"\b(?:don['’]?t|do\s+not|(?:can|won|shouldn|mustn|does
 # left alone: they are usually apostrophes). Stop at another same-kind opener so unmatched
 # curly quotes never scan the same suffix repeatedly.
 _QUOTED = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|\"[^\"\n]*\"|“[^”“\n]*”|‘[^’‘\n]*’", re.S)
-_ASK_ARTICLE_POEM = re.compile(r"\b(?:a|an|the)\s+$", re.I)
+_ARTICLE = re.compile(r"\b(?:a|an|the)\s+$", re.I)
+_ALTERNATIVE = re.compile(r"\b(?:or|vs\.?|versus)\s+", re.I)
+_DISMISSAL = re.compile(r"\s+is\s+(?:too\s+\w+|overkill)\b", re.I)
+_LIST_ITEM = re.compile(r"(?:[-*+]|\d{1,9}[.)])\s+")
+_PASTED = re.compile(r"^(?:[>⎿│●⏺]|\$ |File \")|\[model-picker\]|\bmodel-picker:(?:\s|$)", re.I)
+_SENTENCE = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bvs\.)(?<=[.!?])\s+|(?<=[。！？])", re.I)
+_POLITE = re.compile(r"(?:(?:can|could) you (?:please )?|would you please )" + _VERB + r"(?!\s+by\b)", re.I)
+# "Do it on opus" is an instruction. "Do I use opus" and "Does it use opus" are questions.
+_QUESTION = re.compile(r"(?:(?:why|what|when|where|how|which)\s+)?"
+                       r"(?:do\s+(?:i|we|you|they)|does\s+(?:he|she|it)"
+                       r"|(?:should|would|could|can|did|will)\s+(?:i|we|you|they|he|she|it))\b", re.I)
+# Only reset a negation at a clear task boundary. Extra words in "don't just go and use"
+# or "don't want you to try and use" do not make the second verb a separate instruction.
+_LINKED_VERB = re.compile(r"\b(?:go(?:\s+(?:ahead|off))?|try)\s+and\s+(?=" + _VERB + r")", re.I)
+_SEPARATE_TASK = re.compile(r"(?:stop|(?:don['’]?t|do\s+not|never)\s+"
+                            r"(?:add|change|delete|edit|modify|remove|run|touch|use|waste|write))"
+                            r"\s+(?:(?:a|an|the|this|that|my|our)\s+)?[\w-]+\s+and\s+(?=" + _VERB + r")", re.I)
 ASK_TTL = 86400
 
 
-def _ask_text_body(prompt):
-    """The parts of a prompt a person wrote as an instruction: no code, quotes, quoted lines or pasted
-    model-picker output, and no questions."""
+def _ask_sentences(prompt):
+    """Filter before matching. Keep nested list items, but not indented code or transcript lines."""
     text = _QUOTED.sub(" ", str(prompt or "")[:20000])
-    lines = [ln for ln in text.splitlines()  # quoted lines, shell lines, tracebacks, pasted hook output
-             if not re.match(r"[\s⎿│●⏺]*(?:>|\$ |File \")", ln) and not re.match(r"\s{4,}\S", ln)
-             and "model-picker" not in ln.lower()]
-    sentences = re.split(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?])\s+|(?<=[。！？])|\n+", "\n".join(lines))
-    return "\n".join(x for x in sentences if not x.rstrip().endswith(("?", "？")))[:2000]
+    remaining = 2000  # total matching budget across all retained sentences
+    for line in text.splitlines():
+        body = line.lstrip()
+        item = _LIST_ITEM.match(body)
+        if item:
+            body = body[item.end():]
+        elif len(line) - len(body) >= 4 or "\t" in line[:len(line) - len(body)]:
+            continue
+        if _PASTED.search(body):
+            continue
+        for sentence in _SENTENCE.split(body):
+            sentence = sentence.strip()
+            if not sentence or re.match(r"notes?\s*:", sentence, re.I):
+                continue
+            if _POLITE.match(sentence):
+                if re.search(r"\b(?:or|vs|versus|rather than|instead of)\b", sentence, re.I):
+                    continue
+            elif _QUESTION.match(sentence) or sentence.endswith(("?", "？")):
+                continue
+            yield sentence[:remaining]
+            remaining -= len(sentence) + 1
+            if remaining <= 0:
+                return
+
+
+def _negated(before):
+    neg = _NEGATION.search(before)
+    if not neg:
+        # "go ahead and use" can put the negation out of reach of the model name.
+        link = _LINKED_VERB.search(before)
+        return bool(link and _NEGATION.search(before, 0, link.start()))
+    task = _SEPARATE_TASK.match(before, neg.start())
+    # A negated first task ("don't want you to stop ...") cannot open a new instruction.
+    return not task or bool(_NEGATION.search(before, 0, task.start()) or _NEGATION.search(before, task.end()))
 
 
 def detect_ask(prompt):
-    """{"tier", "effort"} the user asked for in this prompt, or None. Narrow on purpose (an imperative verb
-    before the model; "<level> effort" after use/run/at/with/on, "effort: <level>", "set effort to <level>");
-    negations, questions, code and quotes are skipped; two different models (or efforts) named means no pick."""
-    text = _ask_text_body(prompt)
-    tiers, efforts = set(), set()
-    for m in _ASK_TIER_RX.finditer(text):
-        tier = (m.group("t1") or m.group("t2")).lower()
-        start = m.start("t1") if m.group("t1") else m.start("t2")
-        if m.group("t2") and _ASK_ARTICLE_POEM.search(text[max(0, start - 6):start]):
-            continue  # "try a haiku", "pick a sonnet": a poem, not a model (models with an article need "agent"/"model")
-        if not _NEGATION.search(text[max(0, start - 45):start]):
-            tiers.add(tier)
-    for rx in _ASK_EFFORT_RX:
-        for m in rx.finditer(text):
-            if not _NEGATION.search(text[max(0, m.start() - 45):m.start()]):
-                efforts.add(m.group(1).lower())
-    if len(tiers) == 1:  # any other model named (not negated) anywhere makes it a comparison, not a pick
-        for m in _ANY_TIER.finditer(text):
-            if m.group(1).lower() not in tiers and not _NEGATION.search(text[max(0, m.start() - 45):m.start()]):
-                tiers.add(m.group(1).lower())
+    """Only a sentence with a request can supply competing tiers. Conflicting requests still cancel."""
+    tiers, efforts, attached = set(), set(), set()
+    for sentence in _ask_sentences(prompt):
+        named = set()
+        requested = False
+        for m in _ANY_TIER.finditer(sentence):
+            before = sentence[max(0, m.start() - 45):m.start()]
+            if _negated(before) or _NOT_MODEL.match(sentence, m.end()):
+                continue
+            noun = _MODEL_NOUN.match(sentence, m.end())
+            article = _ARTICLE.search(before)
+            if not noun and article and not _ALTERNATIVE.search(before, 0, article.start()):
+                continue  # "the haiku generator", but "an opus agent" does name a model
+            if before.rstrip().endswith(",") and _DISMISSAL.match(sentence, m.end()):
+                continue  # "use opus, haiku is too weak"
+            named.add(m.group(1).lower())
+            if _ASK_VERB.search(before):
+                requested = True
+                effort = _NEXT_EFFORT.match(sentence, noun.end() if noun else m.end())
+                if effort:
+                    attached.add((effort.group(1) or effort.group(2)).lower())
+        if requested or (tiers and _ALTERNATIVE.match(sentence)):
+            tiers.update(named)
+        for rx in _ASK_EFFORT_RX:
+            for m in rx.finditer(sentence):
+                if not _negated(sentence[max(0, m.start() - 45):m.start()]):
+                    efforts.add(m.group(1).lower())
+    if len(tiers) == 1:
+        efforts.update(attached)
     ask = {"tier": tiers.pop() if len(tiers) == 1 else None, "effort": efforts.pop() if len(efforts) == 1 else None}
     return ask if ask["tier"] or ask["effort"] else None
 
@@ -1802,8 +1858,9 @@ def budget_prompt_line(cfg, session, now=None):
 
 def _human_prompt(payload):
     """The prompt if a person typed it: not a slash command, harness message (agent notification) or shell line."""
-    prompt = str(payload.get("prompt") or "").strip()
-    return prompt if prompt and prompt[0] not in "/<!" else None
+    prompt = str(payload.get("prompt") or "")
+    stripped = prompt.lstrip()
+    return prompt if stripped and stripped[0] not in "/<!" else None  # preserve indentation for code vs lists
 
 
 def handle_prompt(payload, cfg):

@@ -1630,6 +1630,67 @@ results += [
           and mp.router_paused(lcn, scope="prompt") == "unreachable"),
 ]
 
+# Issue 63: launch connection blips must not pause when prompts in between answer.
+BLIP = urllib.error.URLError(OSError())
+lb = {**fresh_state(), **DOWN}
+mp.record_router(lb, BLIP)
+mp.record_router(lb, {"tier": "haiku"}, scope="prompt")
+mp.record_router(lb, BLIP)
+mp.record_router(lb, {"tier": "haiku"}, scope="prompt")
+third_blip = mp.record_router(lb, BLIP)
+to = {**fresh_state(), **DOWN}
+for _ in range(3):
+    mp.record_router(to, None)
+    mp.record_router(to, {"tier": "haiku"}, scope="prompt")
+nb = {**fresh_state(), **DOWN}
+plain = [mp.record_router(nb, BLIP) for _ in range(3)]
+old_blip = {**fresh_state(), **DOWN}
+now_old = time.time()
+mp._health_write(old_blip, {"launch_fails": 2, "launch_reason": "unreachable", "launch_rejected": False,
+                           "launch_last": now_old, "launch_counted": now_old, "fails": 2, "reason": "unreachable",
+                           "rejected": False, "last": now_old, "counted": now_old})
+mp.record_router(old_blip, {"tier": "haiku"}, scope="prompt")
+old_blip_next = mp.record_router(old_blip, BLIP)
+old_to = {**fresh_state(), **DOWN}
+mp._health_write(old_to, {"launch_fails": 2, "launch_reason": "timed out", "launch_rejected": False,
+                         "launch_last": now_old, "launch_counted": now_old})
+mp.record_router(old_to, {"tier": "haiku"}, scope="prompt")
+old_to_next = mp.record_router(old_to, None)
+stale = {**fresh_state(), **DOWN}
+mp._health_write(stale, {"launch_fails": 2, "launch_reason": "timed out", "launch_rejected": False,
+                        "launch_last": now_old, "launch_counted": now_old, "launch_blip": True})
+mp.record_router(stale, {"tier": "haiku"}, scope="prompt")
+stale_fails = mp._health_read(stale).get("launch_fails")
+results += [
+    check("pause: launch blip, prompt answer, blip, answer, blip gives no pause",
+          third_blip is None and mp.router_paused(lb) is None
+          and mp._health_read(lb).get("launch_fails") == 1),
+    check("pause: three launch timeouts with prompt answers in between still pause",
+          mp.router_paused(to) == "timed out"),
+    check("pause: three launch blips without an answer still pause",
+          plain[:2] == [None, None] and "router calls paused" in (plain[2] or "")
+          and mp.router_paused(nb) == "unreachable"),
+    check("pause: an older state file still clears after a connection failure",
+          old_blip_next is None and mp.router_paused(old_blip) is None
+          and mp._health_read(old_blip).get("launch_fails") == 1),
+    check("pause: an older state file still counts timeouts",
+          "3× in a row" in (old_to_next or "") and mp.router_paused(old_to) == "timed out"),
+    check("pause: a leftover launch_blip does not clear a timeout count after a prompt answer",
+          stale_fails == 2 and mp.router_paused(stale) is None),
+]
+# Two processes writing at once must not lose a launch-blip count.
+par_blip = {**fresh_state(), **DOWN}
+code_blip = ("import json,sys,urllib.error; sys.path.insert(0, %r); import model_picker as mp; "
+             "print(json.dumps(mp.record_router(json.loads(sys.argv[1]), urllib.error.URLError(OSError()))))"
+             ) % str(ROOT / "hooks")
+procs_blip = [subprocess.Popen([sys.executable, "-I", "-c", code_blip, json.dumps(par_blip)],
+                              stdout=subprocess.PIPE, text=True) for _ in range(2)]
+outs_blip = [json.loads(p.communicate()[0] or "null") for p in procs_blip]
+h_blip = mp._health_read(par_blip)
+results.append(check("pause: two processes recording a launch blip keep both counts",
+                     h_blip.get("launch_fails") == 2
+                     and all(o is None for o in outs_blip) and mp.router_paused(par_blip) is None))
+
 # v0.4.8: the stamp shows the effort the agent ran at and whether it followed the recommendation.
 JEV = "openai-decisions:team/jev-latest (0.88)"
 dec = lambda **k: {"rec_tier": "opus", "rec_effort": "high", "source": JEV, "chosen_tier": "opus",  # noqa: E731

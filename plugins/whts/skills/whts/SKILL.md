@@ -29,10 +29,15 @@ request line still shows one, the user's request is their message.
      Inside a sandbox such as `whatsapp-guard.sh` this is on purpose: do not ask for
      Full Disk Access and do not look for another way to the files.
    - Any other error: show the user the error line and stop.
-2. For a named chat, run `whts chats --name "<name>"` first. Only if nothing matches,
-   list recent chats with `whts chats --max 50`. If several chats match, ask the user
-   which one they mean. Do not guess. To find message text across chats, use
-   `whts search "<words>" --days 30 --max 20`.
+2. For a named chat, run `whts chats --name "<name>"` first.
+   On `unknown flag` (exit 2), check `whts chats --help`. If it omits `--name`, tell
+   the user they need `whts` 0.4.0 or newer, give them the install command from step 1
+   and stop. Do not install it or list chats.
+   Only on success with no matches, list recent chats with `whts chats --max 50`.
+   If several chats match, ask the user which one they mean. Do not guess.
+   To find message text across chats, use `whts search "<words>" --days 30 --max 20`.
+   To see what was said around a hit, take its `id` and run
+   `whts messages <chat id> --around <message-id>`.
 3. Read with a bound, never a whole history:
    `whts messages <chat id> --days 7 --max 200`, or `--since` and `--until`.
    Dates start at local midnight. `--since` is inclusive and `--until` is exclusive.

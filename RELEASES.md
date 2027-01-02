@@ -1,5 +1,11 @@
 # Releases
 
+## whts v0.5.0 (2027-01-02)
+
+- **Update the `whts` CLI to 0.5.0 or newer.** Run `go install github.com/omriariav/whts-cli/cmd/whts@latest`. Version 0.4.0 does not have `messages --around`.
+- **See what was said around a search hit.** After a search, `/whts` can take the message `id` and read that message with its neighbours, oldest first. `--max` counts every printed message, including the hit (default 11). `--around` cannot be combined with `--since`, `--until` or `--days`.
+- **An old CLI now gets a clear stop.** If `whts chats --name` is missing, `/whts` tells you to update to 0.4.0 or newer, gives the install command, and stops.
+
 ## model-picker v0.10.2 (2027-01-02)
 
 - **Short connection failures no longer pause launches after a prompt answers.** Three brief connection problems on agent launches used to pause launches for 10 minutes, even when prompts in between got answers. A prompt answer now clears that launch count when the last launch failure was a connection error. Timeouts still count: a short prompt that answers says nothing about long launch inputs.

@@ -122,6 +122,19 @@ them oldest first. There is no limit by default. On `chats` and `search` it keep
 first N in the documented order. `--max` and `--days` take a whole number of at least 1;
 for no limit, leave the flag out.
 
+`whts messages <chat> --around ID` prints that message and its neighbours in the same
+chat, oldest first, in the same order as `messages`. `ID` is the `id` printed by
+`search` or `messages`. `--max N` then counts every printed message, the hit included;
+the default is 11. Remaining places split with any extra place after the hit. If one
+side has fewer neighbours, the other side fills up, so a full window is printed when
+the chat is long enough. `truncated` is true when the chat holds messages outside the
+window. JSON and JSONL records stay the same as `messages`; the hit is the item whose
+`id` equals `ID`. Text starts the hit line with `> `. `--around` together with
+`--since`, `--until` or `--days` is a usage error (exit 2). An `ID` that is not a
+decimal number is `invalid_argument` (exit 2). An `ID` that does not exist, or that
+belongs to another chat, is `not_found` (exit 6) and prints no content of the other
+chat.
+
 ### Date ranges
 
 `messages`, `search` and `export-media` for a chat accept `--since` and `--until`.

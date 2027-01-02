@@ -47,7 +47,7 @@ invented.
    ```
 
    If several chats match, ask the user which one they mean. Do not guess.
-   Only if nothing matches, list recent chats with `whts chats --max 30`.
+   Only on success with no matches, list recent chats with `whts chats --max 30`.
    Use the selected chat's `id` from then on. Values starting with `pk:` are valid.
 
 3. Read only what you need, with a bound:
@@ -73,7 +73,16 @@ invented.
    Results are newest first and carry `chat_name`. The query matches message text and
    media captions as typed: only A–Z ignore case, so try the other spellings yourself
    (for example an accented and an unaccented form). Add `--chat <id>` once you know
-   the chat.
+   the chat. To read the messages just before and after a hit, use its `id`:
+
+   ```sh
+   whts messages 12025550100@s.whatsapp.net --around 4211
+   ```
+
+   `--around` prints that message and its neighbours, oldest first. `--max N`
+   counts every printed message, the hit included (default 11). In JSON and
+   JSONL the hit is the item whose `id` equals the `--around` value. In text
+   the hit line starts with `> `.
 
 5. `export-media` is the only command that writes files. Run it only when the user asked
    for copies, into a folder the user named, with a bound:
@@ -107,7 +116,7 @@ invented.
 | Exit | What to do |
 |---|---|
 | 0 | Use the output. |
-| 2 | Your command line is wrong; run `whts <command> --help`. |
+| 2 | Run `whts <command> --help`. If `whts chats --name` reports `unknown flag` and `whts chats --help` omits `--name`, tell the user they need `whts` 0.4.0 or newer. Give them `go install github.com/omriariav/whts-cli/cmd/whts@latest` and stop. Do not install it or list chats. |
 | 3 | No access or no WhatsApp folder: stop and tell the user. Inside a guard such as `whatsapp-guard.sh` this is on purpose: do not ask for Full Disk Access or try to get around it. Otherwise the user may need to grant Full Disk Access or install WhatsApp. |
 | 4 | Database format not recognised: stop, tell the user. |
 | 5 | WhatsApp was writing during the copy: retry once; if it repeats, tell the user. |

@@ -1,5 +1,9 @@
 # Releases
 
+## model-picker v0.10.2 (2027-01-02)
+
+- **Short connection failures no longer pause launches after a prompt answers.** Three brief connection problems on agent launches used to pause launches for 10 minutes, even when prompts in between got answers. A prompt answer now clears that launch count when the last launch failure was a connection error. Timeouts still count: a short prompt that answers says nothing about long launch inputs.
+
 ## model-picker v0.10.1 (2026-12-30)
 
 - **The report explains why savings may be lower.** When total, credited or net savings are positive in the summary, the text and HTML reports now warn that the cost of jobs redone on a stronger model is not deducted. The calculations are unchanged.

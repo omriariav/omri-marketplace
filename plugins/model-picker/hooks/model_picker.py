@@ -44,7 +44,8 @@ keys at $MODEL_PICKER_CONFIG (default ~/.config/model-picker/config.json):
                                  without one counts as a natural break
   MODEL_PICKER_ASK               1 (default) | 0   label launches that use the model the user named in the prompt
   MODEL_PICKER_ROUTER_PAUSE      minutes (default 10; 0 = never pause): after 3 router failures in a row
-                                 (or one rejected request, e.g. HTTP 401), skip router calls for this long
+                                 (or one rejected request, e.g. HTTP 401), skip router calls for this long.
+                                 A prompt answer clears launch connection blips; launch timeouts keep counting
   MODEL_PICKER_BUDGET_FILE       path to a JSON file with today's spend and a soft daily cap (see budget.py);
                                  unset (default) = no spend signal
   MODEL_PICKER_BUDGET_ENFORCE    0 (default) | 1   0 = shadow: record what the spend levels would change, change
@@ -1005,9 +1006,23 @@ def _failure(res):
     return "other"
 
 
+def _connection_reason(reason):
+    """True for a failure that never reached the router (or a command that counts the same way)."""
+    return reason in ("unreachable", "connect timed out") or (
+        isinstance(reason, str) and reason.startswith("command exit "))
+
+
+def _launch_blip(h):
+    """True when the last launch failure was a connection error, so a prompt answer can clear the launch count.
+    Older state files have no launch_blip: read the stored reason instead."""
+    if "launch_blip" in h:
+        return h.get("launch_blip") is True
+    return _connection_reason(h.get("launch_reason"))
+
+
 def _clear(h, prefix):
     changed = False
-    for k in ("fails", "reason", "rejected", "last", "counted", "paused_until"):
+    for k in ("fails", "reason", "rejected", "last", "counted", "paused_until", "blip"):
         changed = h.pop(prefix + k, None) is not None or changed
     return changed
 
@@ -1019,8 +1034,9 @@ def record_router(cfg, res, now=None, scope="launch", started=None):
     - main: connection failures and rejections from either hook; pauses every router call; any answer clears it.
     - prompt_: every prompt failure, timeouts included (prompts get only 3 s); pauses only the prompt line,
       which shows a one-line label on a failure anyway; a prompt answer clears it.
-    - launch_: every launch failure; pauses only launches; a launch answer clears it (a short prompt answering
-      in time says nothing about a long launch input).
+    - launch_: every launch failure; pauses only launches; a launch answer clears it. A prompt answer also
+      clears it when the last launch failure was a connection error; a timeout keeps counting (a short prompt
+      answering in time says nothing about a long launch input).
     A retry that fails right after a pause, for the same kind of reason, pauses again quietly (the user was told).
     started: wall-clock start of this call; a failure of a call that overlapped the last counted one isn't counted."""
     pause = _pause_seconds(cfg)
@@ -1045,6 +1061,8 @@ def record_router(cfg, res, now=None, scope="launch", started=None):
         if fail is None:
             _clear(h, "")
             _clear(h, own)
+            if scope == "prompt" and _launch_blip(h):
+                _clear(h, "launch_")
             if h != before:
                 _health_write(cfg, h, now)
             return None
@@ -1060,6 +1078,8 @@ def record_router(cfg, res, now=None, scope="launch", started=None):
             if not burst:
                 h[pre + "counted"] = now
             h.update({pre + "fails": fails, pre + "reason": reason, pre + "rejected": rejected, pre + "last": now})
+            if pre == "launch_":
+                h["launch_blip"] = (not slow) and _connection_reason(reason)
             if not rejected and fails < ROUTER_FAILS_TO_PAUSE:
                 h.pop(pre + "paused_until", None)
                 continue

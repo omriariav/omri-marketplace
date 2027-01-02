@@ -1012,17 +1012,9 @@ def _connection_reason(reason):
         isinstance(reason, str) and reason.startswith("command exit "))
 
 
-def _launch_blip(h):
-    """True when the last launch failure was a connection error, so a prompt answer can clear the launch count.
-    Older state files have no launch_blip: read the stored reason instead."""
-    if "launch_blip" in h:
-        return h.get("launch_blip") is True
-    return _connection_reason(h.get("launch_reason"))
-
-
 def _clear(h, prefix):
     changed = False
-    for k in ("fails", "reason", "rejected", "last", "counted", "paused_until", "blip"):
+    for k in ("fails", "reason", "rejected", "last", "counted", "paused_until"):
         changed = h.pop(prefix + k, None) is not None or changed
     return changed
 
@@ -1061,7 +1053,7 @@ def record_router(cfg, res, now=None, scope="launch", started=None):
         if fail is None:
             _clear(h, "")
             _clear(h, own)
-            if scope == "prompt" and _launch_blip(h):
+            if scope == "prompt" and _connection_reason(h.get("launch_reason")):
                 _clear(h, "launch_")
             if h != before:
                 _health_write(cfg, h, now)
@@ -1078,8 +1070,6 @@ def record_router(cfg, res, now=None, scope="launch", started=None):
             if not burst:
                 h[pre + "counted"] = now
             h.update({pre + "fails": fails, pre + "reason": reason, pre + "rejected": rejected, pre + "last": now})
-            if pre == "launch_":
-                h["launch_blip"] = (not slow) and _connection_reason(reason)
             if not rejected and fails < ROUTER_FAILS_TO_PAUSE:
                 h.pop(pre + "paused_until", None)
                 continue

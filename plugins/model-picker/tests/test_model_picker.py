@@ -1656,6 +1656,11 @@ mp._health_write(old_to, {"launch_fails": 2, "launch_reason": "timed out", "laun
                          "launch_last": now_old, "launch_counted": now_old})
 mp.record_router(old_to, {"tier": "haiku"}, scope="prompt")
 old_to_next = mp.record_router(old_to, None)
+stale = {**fresh_state(), **DOWN}
+mp._health_write(stale, {"launch_fails": 2, "launch_reason": "timed out", "launch_rejected": False,
+                        "launch_last": now_old, "launch_counted": now_old, "launch_blip": True})
+mp.record_router(stale, {"tier": "haiku"}, scope="prompt")
+stale_fails = mp._health_read(stale).get("launch_fails")
 results += [
     check("pause: launch blip, prompt answer, blip, answer, blip gives no pause",
           third_blip is None and mp.router_paused(lb) is None
@@ -1665,11 +1670,13 @@ results += [
     check("pause: three launch blips without an answer still pause",
           plain[:2] == [None, None] and "router calls paused" in (plain[2] or "")
           and mp.router_paused(nb) == "unreachable"),
-    check("pause: an older state file without launch_blip still clears after a connection failure",
+    check("pause: an older state file still clears after a connection failure",
           old_blip_next is None and mp.router_paused(old_blip) is None
           and mp._health_read(old_blip).get("launch_fails") == 1),
-    check("pause: an older state file without launch_blip still counts timeouts",
+    check("pause: an older state file still counts timeouts",
           "3× in a row" in (old_to_next or "") and mp.router_paused(old_to) == "timed out"),
+    check("pause: a leftover launch_blip does not clear a timeout count after a prompt answer",
+          stale_fails == 2 and mp.router_paused(stale) is None),
 ]
 # Two processes writing at once must not lose a launch-blip count.
 par_blip = {**fresh_state(), **DOWN}
@@ -1681,7 +1688,7 @@ procs_blip = [subprocess.Popen([sys.executable, "-I", "-c", code_blip, json.dump
 outs_blip = [json.loads(p.communicate()[0] or "null") for p in procs_blip]
 h_blip = mp._health_read(par_blip)
 results.append(check("pause: two processes recording a launch blip keep both counts",
-                     h_blip.get("launch_fails") == 2 and h_blip.get("launch_blip") is True
+                     h_blip.get("launch_fails") == 2
                      and all(o is None for o in outs_blip) and mp.router_paused(par_blip) is None))
 
 # v0.4.8: the stamp shows the effort the agent ran at and whether it followed the recommendation.
